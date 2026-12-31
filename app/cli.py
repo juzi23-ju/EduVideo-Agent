@@ -51,9 +51,37 @@ def main(argv: list[str] | None = None) -> int:
                         help="canvas aspect 16:9 (1920x1080) or 9:16 "
                              "(1080x1920 portrait); default: storyboard size")
     parser.add_argument("--budget", type=float, default=1.0,
-                        help="cumulative TTS budget cap in CNY (bailian)")
+                        help="cumulative budget cap in CNY (shared ledger)")
+    parser.add_argument("--review", action="store_true",
+                        help="after composing, VLM-review one frame per "
+                             "scene (qwen3-vl-flash, paid, default off)")
+    parser.add_argument("--asr", default=None, metavar="AUDIO",
+                        help="transcribe an audio file (real narration / "
+                             "existing material) and exit; not for "
+                             "self-produced TTS subtitles")
+    parser.add_argument("--asr-out", default=None,
+                        help="ASR output path (.srt or .json); "
+                             "default: print JSON")
     args = parser.parse_args(argv)
     started = time.time()
+    if args.asr:
+        from .asr_bailian import BailianAsrProvider, sentences_to_srt
+        provider = BailianAsrProvider(
+            ROOT / "output" / "asr-cache", budget_cny=args.budget,
+            ledger_path=ROOT / "output" / "tts-usage.json")
+        sentences = provider.transcribe(args.asr)
+        if args.asr_out and args.asr_out.endswith(".srt"):
+            Path(args.asr_out).write_text(sentences_to_srt(sentences),
+                                          encoding="utf-8")
+            print(f"asr ok: {len(sentences)} sentences -> {args.asr_out}")
+        elif args.asr_out:
+            Path(args.asr_out).write_text(
+                json.dumps(sentences, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+            print(f"asr ok: {len(sentences)} sentences -> {args.asr_out}")
+        else:
+            print(json.dumps(sentences, ensure_ascii=False, indent=2))
+        return 0
     if bool(args.storyboard) == bool(args.topic):
         parser.error("give exactly one of storyboard path or --topic")
     if args.tts is None:
@@ -177,6 +205,25 @@ def main(argv: list[str] | None = None) -> int:
               "planned_seconds": round(total, 2), "scenes": len(board.scenes),
               "scriptgen": scriptgen_info,
               "frame_hashes": frame_hashes, "elapsed_seconds": round(time.time() - started, 1)}
+    if args.review:
+        from .vision_review import BailianVisionProvider, review_video
+        timings, cursor = [], 0.0
+        for scene, rows in plan:
+            scene_duration = sum(d for _, d, _ in rows)
+            timings.append({"scene_id": scene.scene_id,
+                            "title": scene.title, "start": cursor,
+                            "duration": scene_duration,
+                            "say": " ".join(step.say for step, _, _ in rows)})
+            cursor += scene_duration
+        provider = BailianVisionProvider(
+            ROOT / "output" / "vision-cache", budget_cny=args.budget,
+            ledger_path=ROOT / "output" / "tts-usage.json")
+        review = review_video(out, timings, provider, work)
+        report["review"] = {"pass": review["pass"],
+                            "frames": len(review["frames"]),
+                            "path": str(work / "review-frames.json")}
+        print(f"review: pass={review['pass']} "
+              f"frames={len(review['frames'])} -> {work / 'review-frames.json'}")
     (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                       encoding="utf-8")
     print(f"done: {out} duration={duration:.2f}s elapsed={report['elapsed_seconds']}s")

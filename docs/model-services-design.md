@@ -51,6 +51,10 @@
 
 ### 环节 B：视觉判断（VisionProvider）
 
+> 实现状态（批3，2026-12-31）：`app/vision_review.py` 已落地——按场景抽帧、
+> 缩图、`qwen3-vl-flash` 结构化审图、图片哈希缓存、共享预算账本、CLI `--review`
+> 默认关；仅 mock 测试，真调用待统一验证。
+
 干什么：看图并输出结构化结论（JSON），回答「是不是 / 合不合格 / 哪里错」。
 典型用途：
 
@@ -66,6 +70,12 @@
 这是本项目一切「选图/审图」流程的默认形状。
 
 ### 环节 C：语音转文字（AsrProvider）
+
+> 实现状态（批3，2026-12-31）：`app/asr_bailian.py` 已落地。注意本地文件路径
+> 与设计初稿不同：`paraformer-v2` 文件转写 API 只收公网 URL，本地文件改走
+> SDK 流式识别 `paraformer-realtime-v2`（FFmpeg 解码 16k 单声道分片喂帧，
+> 句级 begin/end 毫秒时间戳）；`transcribe_url()` 保留 paraformer-v2 路径。
+> 音频哈希缓存、按秒估算进共享账本、CLI `--asr`；仅 mock 测试，真调用待统一验证。
 
 干什么：把音频转成带时间戳的文本分句，供字幕生成与脚本标记。
 典型用途：

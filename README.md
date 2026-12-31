@@ -112,3 +112,19 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --topic "等比数
 ```powershell
 D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json --aspect 9:16 --out output\demo-quadratic-portrait.mp4
 ```
+
+## 批3：VLM 审图与 ASR（接口已实现，真调用待统一验证）
+
+- 成片审图（默认关，收费）：`--review` 按场景抽帧（FFmpeg 本地零成本），
+  缩图后送百炼 `qwen3-vl-flash` 结构化检查溢出/乱码/字幕遮挡/图文一致，
+  结果写工作目录 `review-frames.json`；图片哈希缓存，费用进共享 1 元硬上限
+  账本（kind=vlm_review）。实现 `app/vision_review.py`
+  （VisionProvider + FakeVisionProvider）。
+- ASR 转写（收费）：`--asr 音频文件 [--asr-out 结果.srt]`，带时间戳分句。
+  本地文件走 SDK 流式识别 `paraformer-realtime-v2`（FFmpeg 解码 16k 单声道
+  分片喂帧）；`paraformer-v2` 文件转写 API 只收公网 URL，本地路径用不了，
+  已实现 `transcribe_url()` 留给已托管素材。音频哈希缓存，费用按秒估算进
+  共享账本（kind=asr）。实现 `app/asr_bailian.py`。
+  边界：自产脚本+TTS 字幕不用 ASR（分句时长对齐更准免费），ASR 只处理
+  真人口播/现成素材。
+- 两项均为接口+mock 测试落地，未真调用收费 API，统一验证时再开。
