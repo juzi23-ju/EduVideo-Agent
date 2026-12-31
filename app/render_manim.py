@@ -11,7 +11,8 @@ from .storyboard import Scene, resolved_params
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_SCENES = {"parabola": "ParabolaScene", "vt_graph": "VtGraphScene",
                    "function_graph": "FunctionGraphScene",
-                   "geometry_triangle": "GeometryTriangleScene"}
+                   "geometry_triangle": "GeometryTriangleScene",
+                   "geometry_circle": "GeometryCircleScene"}
 
 
 def render_manim_scene(scene: Scene, duration: float, work_dir: Path,

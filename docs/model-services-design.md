@@ -16,8 +16,8 @@
 
 | 能力 | 原本地方案 | 百炼平替 | 单价（2026-12-31 核，北京地域） |
 |---|---|---|---|
-| 图文向量匹配（CLIP 的活） | OpenCLIP ViT-B/32 + 独立 torch 环境 | `qwen3-vl-embedding` | 文本 0.7 元/百万 token，图片/视频 1.8 元/百万 token；100 万 token 免费额度（90 天） |
-| 看图判断（VLM 的活） | 本地 2B–3B 量化 VLM | `qwen3-vl-flash`（默认） | 输入约 0.15 元/百万，输出 1.5 元/百万（≤32K 档） |
+| 图文向量匹配（CLIP 的活） | OpenCLIP ViT-B/32 + 独立 torch 环境 | `qwen3.7-text-embedding-flash` | 文本 0.7 元/百万 token，图片/视频 1.8 元/百万 token；100 万 token 免费额度（90 天） |
+| 看图判断（VLM 的活） | 本地 2B–3B 量化 VLM | `qwen3-vl-plus`（默认） | 输入约 0.15 元/百万，输出 1.5 元/百万（≤32K 档） |
 | 难例复核 | 同上 | `qwen3-vl-plus`（升级档） | 输入 1 元/百万，输出 10 元/百万（≤32K 档） |
 | 语音转文字（ASR 的活） | faster-whisper / SenseVoiceSmall 本地模型 | `paraformer-v2`（默认，录音文件识别） | 0.00008 元/秒（约 0.288 元/小时）；每月 10 小时免费额度 |
 | ASR 难例升级 | 同上 | `qwen3-asr-flash` 或 `fun-asr` | 0.00022 元/秒（约 0.79 元/小时）；10 小时免费额度（90 天） |
@@ -52,7 +52,7 @@
 ### 环节 B：视觉判断（VisionProvider）
 
 > 实现状态（批3，2026-12-31）：`app/vision_review.py` 已落地——按场景抽帧、
-> 缩图、`qwen3-vl-flash` 结构化审图、图片哈希缓存、共享预算账本、CLI `--review`
+> 缩图、`qwen3-vl-plus` 结构化审图、图片哈希缓存、共享预算账本、CLI `--review`
 > 默认关；仅 mock 测试，真调用待统一验证。
 
 干什么：看图并输出结构化结论（JSON），回答「是不是 / 合不合格 / 哪里错」。
@@ -147,8 +147,8 @@ class TtsProvider(Protocol):
 # 模型服务：百炼平替（默认关闭收费调用）
 MODEL_PROVIDER=bailian
 DASHSCOPE_API_KEY=            # 只放本机 .env 或系统环境变量，禁止提交
-EMBEDDING_MODEL=qwen3-vl-embedding
-VISION_MODEL=qwen3-vl-flash
+EMBEDDING_MODEL=qwen3.7-text-embedding-flash
+VISION_MODEL=qwen3-vl-plus
 VISION_MODEL_ESCALATION=qwen3-vl-plus
 ASR_MODEL=paraformer-v2
 ASR_MODEL_ESCALATION=qwen3-asr-flash
@@ -273,3 +273,5 @@ SenseVoiceSmall 约 234M 参数、CPU 可实时，TTS 本地 Piper 中文模型�
 - 费用：本地生图零 API 费用；素材登记的向量化若走百炼则进共享
   账本，`--embedding fake` 可零成本。模型许可证未核验，商用前确认。
 - 未做：分镜场景引用配图、图生图/局部重绘、批量生成队列。
+
+> 2026-12-31 统一验证实查：百炼兼容接口模型清单无 qwen3-vl-flash 与 qwen3-vl-embedding，默认已改 qwen3-vl-plus（审图）与 qwen3.7-text-embedding-flash（文本向量，素材描述检索）；图文多模态向量待官方模型可用后再接。

@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="cumulative budget cap in CNY (shared ledger)")
     parser.add_argument("--review", action="store_true",
                         help="after composing, VLM-review one frame per "
-                             "scene (qwen3-vl-flash, paid, default off)")
+                             "scene (qwen3-vl-plus, paid, default off)")
     parser.add_argument("--asr", default=None, metavar="AUDIO",
                         help="transcribe an audio file (real narration / "
                              "existing material) and exit; not for "

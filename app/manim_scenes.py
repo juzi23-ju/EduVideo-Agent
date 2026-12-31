@@ -1,4 +1,4 @@
-"""Manim scenes (route A). Run with .venv-manim python:
+﻿"""Manim scenes (route A). Run with .venv-manim python:
   python -m manim render app/manim_scenes.py ParabolaScene ...
 Config (duration/title/params/width/height) comes from
 EDUVIDEO_SCENE_CONFIG JSON file. Params are validated storyboard
@@ -30,10 +30,25 @@ def _layout(cfg: dict) -> dict:
     and stacked title/equation instead of side-by-side."""
     portrait = int(cfg.get("height", 1080)) > int(cfg.get("width", 1920))
     if portrait:
-        return {"portrait": True, "x_length": 6.4, "y_length": 7.6,
-                "title_shift": 0.0, "eq_shift": 0.0, "font": 34}
+        return {"portrait": True, "x_length": 3.9, "y_length": 5.0,
+                "title_shift": 0.0, "eq_shift": 0.0, "font": 28}
     return {"portrait": False, "x_length": 10.6, "y_length": 5.1,
             "title_shift": 3.6, "eq_shift": 4.6, "font": 40}
+
+
+def _apply_frame(scene, cfg: dict) -> None:
+    """Match the camera frame to the canvas aspect.
+
+    Manim's --resolution only sets pixel size; the default frame stays
+    14.22x8 (16:9), so a 1080x1920 render letterboxes the landscape
+    frame into the middle of the portrait canvas. Setting the camera
+    frame to 4.5x8 for portrait makes layouts fill the canvas.
+    """
+    width = int(cfg.get("width", 1920))
+    height = int(cfg.get("height", 1080))
+    if height > width:
+        scene.camera.frame_width = 8.0 * width / height
+        scene.camera.frame_height = 8.0
 
 
 class ParabolaScene(Scene):
@@ -53,6 +68,7 @@ class ParabolaScene(Scene):
         duration = float(cfg.get("duration", 12.0))
         title_text = cfg.get("title", "抛物线与方程的根")
         layout = _layout(cfg)
+        _apply_frame(self, cfg)
         self.camera.background_color = "#0f1b2d"
 
         vertex_x = -b / (2 * a)
@@ -169,6 +185,7 @@ class VtGraphScene(Scene):
         show_equation = params.get("show_equation", True)
         show_shading = params.get("show_shading", True)
         layout = _layout(cfg)
+        _apply_frame(self, cfg)
         self.camera.background_color = "#0f1b2d"
         x_max = t_end * 1.25
         y_max = max(v0, v_end) * 1.22
@@ -297,6 +314,7 @@ class FunctionGraphScene(Scene):
         duration = float(cfg.get("duration", 12.0))
         title_text = cfg.get("title", "函数图像")
         layout = _layout(cfg)
+        _apply_frame(self, cfg)
         self.camera.background_color = "#0f1b2d"
         x_min = float(params.get("x_min", -6.2832))
         x_max = float(params.get("x_max", 6.2832))
@@ -415,6 +433,7 @@ class GeometryTriangleScene(Scene):
         duration = float(cfg.get("duration", 12.0))
         title_text = cfg.get("title", "三角形")
         layout = _layout(cfg)
+        _apply_frame(self, cfg)
         self.camera.background_color = "#0f1b2d"
         geo = triangle_geometry(params)
         pts = geo["points"]
@@ -429,12 +448,12 @@ class GeometryTriangleScene(Scene):
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
         w = max(max(xs) - min(xs), 1e-6)
         h = max(max(ys) - min(ys), 1e-6)
-        box_w = 6.0 if layout["portrait"] else 9.0
-        box_h = 7.0 if layout["portrait"] else 4.6
+        box_w = 3.8 if layout["portrait"] else 9.0
+        box_h = 5.2 if layout["portrait"] else 4.6
         scale = min(box_w / w, box_h / h)
 
         def to_screen(p):
-            return [(p[0] - cx) * scale, (p[1] - cy) * scale - 0.3, 0]
+            return [(p[0] - cx) * scale, (p[1] - cy) * scale + (0.2 if layout["portrait"] else 0.45), 0]
 
         screen = {k: to_screen(p) for k, p in pts.items()}
         title = Text(title_text, font="Microsoft YaHei",
@@ -503,6 +522,171 @@ class GeometryTriangleScene(Scene):
         hold = max(0.5, duration - t_title - t_tri - t_marks)
         self.play(FadeIn(title), run_time=t_title)
         self.play(Create(tri), run_time=t_tri)
+        if marks:
+            self.play(*[FadeIn(m) for m in marks], run_time=t_marks)
+        else:
+            self.wait(t_marks)
+        self.wait(hold)
+
+
+class GeometryCircleScene(Scene):
+    """Circle with centre/radius/equation labels.
+
+    Params center_x/center_y/radius (defaults origin, r=3) plus
+    show_center/show_radius/show_equation/show_labels/show_ticks.
+    Axes ranges are centred on the circle centre and sized so one
+    math unit is the same screen length on both axes (a circle must
+    not render as an ellipse). The axes box sits above the burned-in
+    subtitle band.
+    """
+
+    def construct(self):
+        from manim import Circle, Line
+
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        from app.storyboard import circle_geometry
+
+        cfg = _config()
+        params = cfg.get("params") or {}
+        duration = float(cfg.get("duration", 12.0))
+        title_text = cfg.get("title", "圆")
+        layout = _layout(cfg)
+        _apply_frame(self, cfg)
+        self.camera.background_color = "#0f1b2d"
+        geo = circle_geometry(params)
+        cx, cy = geo["center"]
+        radius = geo["radius"]
+        show_center = params.get("show_center", True)
+        show_radius = params.get("show_radius", True)
+        show_equation = params.get("show_equation", True)
+        show_labels = params.get("show_labels", True)
+        show_ticks = params.get("show_ticks", True)
+
+        if layout["portrait"]:
+            x_length, y_length = 3.4, 4.0
+            half_y = radius * 1.5
+        else:
+            x_length, y_length = 10.6, 5.0
+            half_y = radius * 1.32
+        half_x = half_y * x_length / y_length
+        x_lo, x_hi = cx - half_x, cx + half_x
+        y_lo, y_hi = cy - half_y, cy + half_y
+        # Tick step keeps at most ~13 labels per axis.
+        step = 1
+        while (x_hi - x_lo) / step > 13 or (y_hi - y_lo) / step > 13:
+            step += 1
+
+        title = Text(title_text, font="Microsoft YaHei",
+                     font_size=layout["font"], color=WHITE)
+        title.to_edge(UP, buff=0.35)
+        if not layout["portrait"]:
+            title.shift(LEFT * layout["title_shift"])
+        axes = Axes(
+            x_range=[x_lo, x_hi, step], y_range=[y_lo, y_hi, step],
+            x_length=x_length, y_length=y_length,
+            axis_config={"color": "#8fa6bf", "include_tip": True},
+            x_axis_config={"include_numbers": False},
+            y_axis_config={"include_numbers": False},
+        )
+        # Lift the plot clear of the subtitle band (landscape) while
+        # leaving room for title/equation above it.
+        axes.shift(DOWN * 0.12 if layout["portrait"] else UP * 0.28)
+
+        label_font = 22 if layout["portrait"] else 32
+        tick_font = 18 if layout["portrait"] else 24
+        tick_labels = []
+        if show_ticks:
+            v = math.ceil(x_lo / step) * step
+            while v <= x_hi:
+                if v != 0:
+                    lab = Text(_fmt(v), font="Microsoft YaHei",
+                               font_size=tick_font, color="#8fa6bf")
+                    lab.next_to(axes.c2p(v, 0) if y_lo <= 0 <= y_hi
+                                else axes.c2p(v, y_lo), DOWN, buff=0.12)
+                    tick_labels.append(lab)
+                v += step
+            v = math.ceil(y_lo / step) * step
+            while v <= y_hi:
+                if v != 0:
+                    lab = Text(_fmt(v), font="Microsoft YaHei",
+                               font_size=tick_font, color="#8fa6bf")
+                    lab.next_to(axes.c2p(0, v) if x_lo <= 0 <= x_hi
+                                else axes.c2p(x_lo, v), LEFT, buff=0.14)
+                    tick_labels.append(lab)
+                v += step
+
+        unit = x_length / (x_hi - x_lo)  # screen units per math unit
+        circle = Circle(radius=radius * unit, color=BLUE,
+                        fill_opacity=0.12, stroke_width=7)
+        circle.move_to(axes.c2p(cx, cy))
+
+        eq_font = layout["font"]
+        if len(geo["equation"]) > 24:
+            eq_font = min(eq_font, 28)
+        elif len(geo["equation"]) > 16:
+            eq_font = min(eq_font, 34)
+        if layout["portrait"]:
+            eq_font = min(eq_font, 20 if len(geo["equation"]) > 16 else 24)
+        eq = Text(geo["equation"], font="Microsoft YaHei",
+                  font_size=eq_font, color=YELLOW)
+        if layout["portrait"]:
+            eq.next_to(title, DOWN, buff=0.3)
+        else:
+            # Right-align: a centred long equation ("(x - 3)² + ...")
+            # ran off the right edge when shifted by eq_shift.
+            eq.to_edge(UP, buff=0.42)
+            eq.to_edge(RIGHT, buff=0.5)
+
+        marks = []
+        centre_dot = Dot(axes.c2p(cx, cy), color=YELLOW, radius=0.1)
+        if show_center:
+            lab_c = Text(f"圆心 O({_fmt(cx)}, {_fmt(cy)})",
+                         font="Microsoft YaHei", font_size=label_font,
+                         color=WHITE)
+            if layout["portrait"]:
+                lab_c.next_to(centre_dot, DOWN, buff=0.18).shift(LEFT * 0.3)
+            else:
+                lab_c.next_to(centre_dot, LEFT, buff=0.28).shift(DOWN * 0.35)
+            marks += [centre_dot, lab_c]
+        if show_radius:
+            ang = math.radians(45)
+            rim = axes.c2p(cx + radius * math.cos(ang),
+                           cy + radius * math.sin(ang))
+            radius_line = Line(axes.c2p(cx, cy), rim, color=YELLOW,
+                               stroke_width=6)
+            lab_r = Text(f"半径 r = {_fmt(radius)}",
+                         font="Microsoft YaHei", font_size=label_font,
+                         color=YELLOW)
+            mid = [(axes.c2p(cx, cy)[i] + rim[i]) / 2 for i in range(3)]
+            lab_r.move_to(mid).shift(
+                UP * (0.34 if layout["portrait"] else 0.52)
+                + RIGHT * (0.35 if layout["portrait"] else 0.6))
+            marks += [radius_line, lab_r]
+        if show_labels:
+            lab_x = Text("x", font="Microsoft YaHei",
+                         font_size=label_font, color="#8fa6bf")
+            lab_x.next_to(axes.c2p(x_hi, 0) if y_lo <= 0 <= y_hi
+                          else axes.c2p(x_hi, y_lo), RIGHT, buff=0.12)
+            lab_y = Text("y", font="Microsoft YaHei",
+                         font_size=label_font, color="#8fa6bf")
+            lab_y.next_to(axes.c2p(0, y_hi) if x_lo <= 0 <= x_hi
+                          else axes.c2p(x_lo, y_hi), UP, buff=0.12)
+            marks += [lab_x, lab_y]
+
+        t_title = duration * 0.10
+        t_axes = duration * 0.18
+        t_circle = duration * 0.32
+        t_marks = duration * 0.20
+        hold = max(0.5, duration - t_title - t_axes - t_circle - t_marks)
+        self.play(FadeIn(title), run_time=t_title)
+        self.play(Create(axes), *[FadeIn(l) for l in tick_labels],
+                  run_time=t_axes)
+        circle_anims = [Create(circle)]
+        if show_equation:
+            circle_anims.append(Write(eq))
+        self.play(*circle_anims, run_time=t_circle)
         if marks:
             self.play(*[FadeIn(m) for m in marks], run_time=t_marks)
         else:

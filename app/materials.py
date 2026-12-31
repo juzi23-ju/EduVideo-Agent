@@ -24,7 +24,7 @@ from typing import Protocol
 from .budget import BudgetExceeded, BudgetLedger  # noqa: F401  (re-export)
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-DEFAULT_EMBEDDING_MODEL = "qwen3-vl-embedding"
+DEFAULT_EMBEDDING_MODEL = "qwen3.7-text-embedding-flash"
 # Conservative estimate: design doc text ~0.7 CNY/M tokens; bill at 2x
 # and assume up to 2 tokens per character. Actual per bill.
 PRICE_CNY_PER_M_TOKENS = 1.4

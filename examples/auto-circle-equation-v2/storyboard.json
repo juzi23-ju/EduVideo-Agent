@@ -1,0 +1,97 @@
+{
+  "title": "圆的方程推导",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "scenes": [
+    {
+      "scene_id": "s01",
+      "route": "html",
+      "template": "title",
+      "title": "圆的方程",
+      "subtitle": "从几何定义出发，一步步推导出代数表达式",
+      "kicker": "数学推导",
+      "steps": [
+        {
+          "say": "大家好，今天我们来深入学习圆的方程。"
+        },
+        {
+          "say": "圆是平面上所有到一个固定点距离相等的点的集合，这个固定点就是圆心。"
+        }
+      ]
+    },
+    {
+      "scene_id": "s02",
+      "route": "manim",
+      "template": "geometry_circle",
+      "title": "设定圆心与半径",
+      "params": {
+        "center_x": 3,
+        "center_y": 2,
+        "radius": 5,
+        "show_center": true,
+        "show_radius": true,
+        "show_equation": true,
+        "show_labels": true,
+        "show_ticks": false
+      },
+      "steps": [
+        {
+          "latex": "(x - 3)^2 + (y - 2)^2 = 25",
+          "say": "我们先设定圆心在点三，二，半径是五，这是最基础的圆的位置和大小。"
+        },
+        {
+          "latex": "\\sqrt{(x - 3)^2 + (y - 2)^2} = 5",
+          "say": "根据定义，平面上任意一点 x, y 到圆心的距离，必须等于半径五。"
+        }
+      ]
+    },
+    {
+      "scene_id": "s03",
+      "route": "html",
+      "template": "formula_steps",
+      "title": "代数化简过程",
+      "steps": [
+        {
+          "latex": "(x - 3)^2 + (y - 2)^2 = 25",
+          "say": "把距离公式两边同时平方，去掉根号，得到一个代数等式。"
+        },
+        {
+          "latex": "x^2 - 6x + 9 + y^2 - 4y + 4 = 25",
+          "say": "展开平方项后，我们得到两个完全平方的展开结果。"
+        },
+        {
+          "latex": "x^2 + y^2 - 6x - 4y + 13 = 25",
+          "say": "把常数项合并，左边变成一个包含二次项和一次项的多项式。"
+        },
+        {
+          "latex": "x^2 + y^2 - 6x - 4y - 12 = 0",
+          "say": "把右边的25移到左边，整理成标准的一般形式，这就是圆的方程。"
+        }
+      ]
+    },
+    {
+      "scene_id": "s04",
+      "route": "html",
+      "template": "conclusion",
+      "title": "标准形式与实际应用",
+      "steps": [
+        {
+          "latex": "(x - a)^2 + (y - b)^2 = r^2",
+          "text": "其中 a、b 是圆心坐标，r 是半径，这个形式最直观地告诉我们圆的位置和大小。",
+          "say": "所以，只要知道圆心和半径，我们就能写出它的方程，非常方便。"
+        },
+        {
+          "latex": "x^2 + y^2 + Dx + Ey + F = 0",
+          "text": "反过来，如果给出一个二次方程，可以通过配方判断它是否表示一个圆。",
+          "say": "比如，当 D 平方加 E 平方大于 4F 时，这个方程才表示一个真正的圆。"
+        },
+        {
+          "latex": "a = -\\frac{D}{2},\\ b = -\\frac{E}{2},\\ r = \\sqrt{\\left(\\frac{D}{2}\\right)^2 + \\left(\\frac{E}{2}\\right)^2 - F}",
+          "text": "通过配方，我们可以求出圆心和半径的具体数值。",
+          "say": "因此，从一般式中还原圆心和半径，是解决几何问题的重要技巧。"
+        }
+      ]
+    }
+  ]
+}

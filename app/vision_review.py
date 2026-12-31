@@ -1,7 +1,7 @@
 """VLM frame review of finished videos (batch3, design 环节 B).
 
 Extract one frame per scene with FFmpeg (local, zero cost), downscale,
-send to Bailian qwen3-vl-flash via the OpenAI-compatible endpoint and
+send to Bailian qwen3-vl-plus via the OpenAI-compatible endpoint and
 collect structured verdicts: overflow / garbled text / subtitle
 occlusion / narration-picture consistency.
 
@@ -23,7 +23,7 @@ from typing import Protocol
 from .budget import BudgetExceeded, BudgetLedger  # noqa: F401  (re-export)
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-DEFAULT_VISION_MODEL = "qwen3-vl-flash"
+DEFAULT_VISION_MODEL = "qwen3-vl-plus"
 MAX_IMAGE_WIDTH = 1280
 MAX_OUTPUT_TOKENS = 500
 # Conservative estimate (design doc: input ~0.15, output 1.5 CNY/M tokens

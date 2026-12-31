@@ -14,7 +14,7 @@ from pathlib import Path
 ROUTES = {"html", "manim"}
 HTML_TEMPLATES = {"title", "formula_steps", "conclusion"}
 MANIM_TEMPLATES = {"parabola", "vt_graph", "function_graph",
-                   "geometry_triangle"}
+                   "geometry_triangle", "geometry_circle"}
 
 # Canvas presets for CLI --aspect. Default stays 16:9 for old storyboards.
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
@@ -78,6 +78,17 @@ MANIM_PARAM_SPECS: dict[str, dict[str, tuple]] = {
         "show_sides": ("bool", True, None, None),
         "show_angles": ("bool", True, None, None),
         "show_right_angle": ("bool", True, None, None),
+    },
+    # geometry_circle: centre (center_x, center_y), radius > 0.
+    "geometry_circle": {
+        "center_x": ("number", 0.0, -20.0, 20.0),
+        "center_y": ("number", 0.0, -20.0, 20.0),
+        "radius": ("number", 3.0, 0.1, 20.0),
+        "show_center": ("bool", True, None, None),
+        "show_radius": ("bool", True, None, None),
+        "show_equation": ("bool", True, None, None),
+        "show_labels": ("bool", True, None, None),
+        "show_ticks": ("bool", True, None, None),
     },
 }
 
@@ -220,6 +231,27 @@ def triangle_geometry(params: dict) -> dict:
                       "CA": dist(c, a)},
             "angles": {"A": angle(b, a, c), "B": angle(a, b, c),
                        "C": angle(a, c, b)}}
+
+
+def _fmt_num(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+
+
+def circle_geometry(params: dict) -> dict:
+    """Centre/radius/equation text for geometry_circle params."""
+    cx = float(params.get("center_x", 0.0))
+    cy = float(params.get("center_y", 0.0))
+    r = float(params.get("radius", 3.0))
+
+    def term(var: str, centre: float) -> str:
+        if centre == 0:
+            return f"{var}²"
+        sign = "-" if centre > 0 else "+"
+        return f"({var} {sign} {_fmt_num(abs(centre))})²"
+
+    return {"center": (cx, cy), "radius": r,
+            "equation": f"{term('x', cx)} + {term('y', cy)}"
+                        f" = {_fmt_num(r * r)}"}
 
 
 class StoryboardError(ValueError):

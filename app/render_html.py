@@ -28,6 +28,52 @@ class OverflowError_(ValueError):
     pass
 
 
+def formula_density(step_count: int) -> str:
+    """CSS density class for formula_steps pages.
+
+    <=5 steps keep the base type size; 6/7/8+ steps shrink title,
+    formula font, row padding and gaps so every row stays above the
+    burned-in subtitle band (7-step circle page overflowed before).
+    """
+    if step_count <= 5:
+        return ""
+    return f"dense-{min(step_count, 8)}"
+
+
+def _density_css(portrait: bool) -> str:
+    # (h1, formula, step padding, gap, steps margin-top, badge px)
+    if portrait:
+        tiers = {6: (54, 36, "14px 22px", 16, 26, 46),
+                 7: (50, 34, "12px 22px", 14, 22, 44),
+                 8: (46, 31, "10px 20px", 12, 18, 40)}
+        compact = (42, 28, "8px 18px", 10, 14, 38)
+    else:
+        tiers = {6: (46, 36, "9px 28px", 10, 20, 44),
+                 7: (42, 32, "7px 26px", 8, 18, 40),
+                 8: (38, 28, "6px 24px", 6, 14, 36)}
+        compact = (36, 25, "5px 22px", 5, 12, 34)
+    rules = []
+    for n, (h1, formula, pad, gap, margin, badge) in tiers.items():
+        rules.append(
+            f".wrap.dense-{n} h1 {{ font-size:{h1}px; }}\n"
+            f".wrap.dense-{n} .kicker {{ margin-bottom:14px; }}\n"
+            f".wrap.dense-{n} .steps {{ margin-top:{margin}px; gap:{gap}px; }}\n"
+            f".wrap.dense-{n} .step {{ padding:{pad}; }}\n"
+            f".wrap.dense-{n} .step .formula {{ font-size:{formula}px; }}\n"
+            f".wrap.dense-{n} .step .no {{ flex:0 0 {badge}px; height:{badge}px; "
+            f"font-size:{badge - 14}px; }}")
+    h1, formula, pad, gap, margin, badge = compact
+    rules.append(
+        f".wrap.compact h1 {{ font-size:{h1}px; }}\n"
+        f".wrap.compact .kicker {{ margin-bottom:10px; }}\n"
+        f".wrap.compact .steps {{ margin-top:{margin}px; gap:{gap}px; }}\n"
+        f".wrap.compact .step {{ padding:{pad}; }}\n"
+        f".wrap.compact .step .formula {{ font-size:{formula}px; }}\n"
+        f".wrap.compact .step .no {{ flex:0 0 {badge}px; height:{badge}px; "
+        f"font-size:{badge - 14}px; }}")
+    return "\n".join(rules) + "\n"
+
+
 def _css(width: int, height: int) -> str:
     portrait = height > width
     if portrait:
@@ -64,7 +110,7 @@ h1 {{ font-size:{h1}px; font-weight:700; line-height:1.25; }}
 .note {{ margin-top:48px; font-size:{note}px; color:#b9c7d9; line-height:1.6; }}
 .conclusion .big {{ margin-top:70px; text-align:center; font-size:{big}px; padding:56px 40px;
                    background:rgba(245,185,66,0.12); border:2px solid #f5b942; border-radius:22px; }}
-"""
+""" + _density_css(portrait)
 
 
 def _page(body: str, width: int = 1920, height: int = 1080) -> str:
@@ -111,7 +157,9 @@ def _scene_body(scene: Scene, current: int) -> str:
         rows.append(
             f'<div class="{cls}"><div class="no">{i + 1}</div>'
             f'<div class="formula" data-latex="{html_lib.escape(step.latex or "", quote=True)}"></div></div>')
-    return (f'<div class="wrap"><div class="kicker">推导</div><h1>{title}</h1>'
+    density = formula_density(len(scene.steps))
+    wrap_cls = f"wrap {density}".strip()
+    return (f'<div class="{wrap_cls}"><div class="kicker">推导</div><h1>{title}</h1>'
             f'<div class="steps">{"".join(rows)}</div></div>')
 
 
@@ -169,15 +217,36 @@ class HtmlRenderer:
         return frames
 
     def _shrink_to_fit(self, scene: Scene) -> None:
-        """Overflow check: shrink formula font one step, else raise."""
-        overflow = self._page.evaluate(
-            """() => Array.from(document.querySelectorAll('.formula,.big'))
-                 .some(el => el.scrollWidth > el.clientWidth + 4)""")
-        if overflow:
+        """Overflow check (horizontal + vertical): shrink, else raise.
+
+        Vertical: the steps block must end above the subtitle reserve
+        (wrap bottom padding: 190px landscape / 340px portrait). The
+        density classes handle the common case; .compact is the
+        fallback for tall formulas (fractions/roots) before giving up.
+        """
+        def overflows() -> bool:
+            return self._page.evaluate(
+                """() => {
+                  const horiz = Array.from(
+                    document.querySelectorAll('.formula,.big'))
+                    .some(el => el.scrollWidth > el.clientWidth + 4);
+                  const steps = document.querySelector('.steps');
+                  const wrap = document.querySelector('.wrap');
+                  let vert = false;
+                  if (steps && wrap) {
+                    const reserve = parseFloat(
+                      getComputedStyle(wrap).paddingBottom) || 0;
+                    vert = steps.getBoundingClientRect().bottom
+                      > window.innerHeight - reserve + 2;
+                  }
+                  return horiz || vert;
+                }""")
+
+        if overflows():
             self._page.evaluate(
-                "document.querySelectorAll('.step').forEach(el => el.classList.add('small'))")
-            overflow = self._page.evaluate(
-                """() => Array.from(document.querySelectorAll('.formula,.big'))
-                     .some(el => el.scrollWidth > el.clientWidth + 4)""")
-            if overflow:
-                raise OverflowError_(f"scene {scene.scene_id}: formula overflows canvas")
+                "document.querySelectorAll('.step')"
+                ".forEach(el => el.classList.add('small'));"
+                "document.querySelector('.wrap')?.classList.add('compact')")
+            if overflows():
+                raise OverflowError_(
+                    f"scene {scene.scene_id}: formula overflows canvas")
