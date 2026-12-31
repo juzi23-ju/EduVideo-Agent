@@ -1,13 +1,13 @@
-# 模型服务设计：CLIP / VLM 百炼平替
+# 模型服务设计：CLIP / VLM / ASR 百炼平替
 
 - 决策日期：2026-12-31（tony 拍板）
 - 状态：设计已定，**尚未实现、尚未调用任何收费 API**
-- 适用范围：EduVideo Agent 中一切「图文向量匹配」与「看图判断」能力
+- 适用范围：EduVideo Agent 中一切「图文向量匹配」「看图判断」与「语音转文字」能力
 
 ## 1. 决策
 
-本地**不安装** CLIP、本地 VLM、独立 PyTorch 环境（`.venv-ml` 不建）。
-两类能力全部走阿里云百炼（DashScope）在线 API，理由：
+本地**不安装** CLIP、本地 VLM、本地 ASR、独立 PyTorch 环境（`.venv-ml` 不建）。
+三类能力全部走阿里云百炼（DashScope）在线 API，理由：
 
 1. tony 已有百炼账号与通道，无需新注册境外服务；
 2. 不占 RTX 4060 的 8GB 显存，不与 ComfyUI 抢资源；
@@ -19,6 +19,8 @@
 | 图文向量匹配（CLIP 的活） | OpenCLIP ViT-B/32 + 独立 torch 环境 | `qwen3-vl-embedding` | 文本 0.7 元/百万 token，图片/视频 1.8 元/百万 token；100 万 token 免费额度（90 天） |
 | 看图判断（VLM 的活） | 本地 2B–3B 量化 VLM | `qwen3-vl-flash`（默认） | 输入约 0.15 元/百万，输出 1.5 元/百万（≤32K 档） |
 | 难例复核 | 同上 | `qwen3-vl-plus`（升级档） | 输入 1 元/百万，输出 10 元/百万（≤32K 档） |
+| 语音转文字（ASR 的活） | faster-whisper / SenseVoiceSmall 本地模型 | `paraformer-v2`（默认，录音文件识别） | 0.00008 元/秒（约 0.288 元/小时）；每月 10 小时免费额度 |
+| ASR 难例升级 | 同上 | `qwen3-asr-flash` 或 `fun-asr` | 0.00022 元/秒（约 0.79 元/小时）；10 小时免费额度（90 天） |
 
 价格是核对日口径，调用前以百炼控制台实时价为准；模型 ID 全部走配置，
 不写死在业务代码里（模型会退役/改名，换 ID 只改 `.env`）。
@@ -27,9 +29,11 @@
 
 - 向量：1000 张图约 100 万图片 token 量级，约 2 元以内；
 - 视觉判断：一张图约 1200 输入 + 300 输出 token，
-  flash 约 0.0006 元/张（千张不到 1 元），plus 约 0.004 元/张（千张约 4 元）。
+  flash 约 0.0006 元/张（千张不到 1 元），plus 约 0.004 元/张（千张约 4 元）；
+- 语音转文字：10 分钟音频 paraformer 约 0.05 元、qwen3-asr 约 0.13 元，
+  每月 10 小时免费额度内实际花费为 0。实时 ASR 更贵，离线剪辑不用。
 
-## 2. 两个能力分工（不要混用）
+## 2. 三个能力分工（不要混用）
 
 ### 环节 A：向量匹配（EmbeddingProvider）
 
@@ -58,6 +62,21 @@
 组合方式：**A 先粗筛（便宜、批量）→ B 再精判（少量、结构化）→ 结果缓存**。
 这是本项目一切「选图/审图」流程的默认形状。
 
+### 环节 C：语音转文字（AsrProvider）
+
+干什么：把音频转成带时间戳的文本分句，供字幕生成与脚本标记。
+典型用途：
+
+- 真人口播素材转字幕；
+- 空镜/现成素材的人声标注与内容检索；
+- 已有教学视频做脚本内容标记（对应智能剪辑方向）。
+
+重要边界：**自生成脚本 + TTS 配音的视频不需要 ASR**——字幕时间轴用
+脚本分句与配音时长直接对齐，更准且免费。ASR 只处理「声音先于文本存在」
+的素材，不许拿它给自产配音再转一遍字幕。
+输出必须带句级（尽量字级）起止时间；实现时先核对所选模型的时间戳粒度，
+拿不到可靠时间戳的结果只能作内容标注、不能直接作字幕轨。
+
 ## 3. 接口设计（业务代码只依赖接口）
 
 ```python
@@ -71,12 +90,17 @@ class EmbeddingProvider(Protocol):
 class VisionProvider(Protocol):
     def judge_image(self, image_path: str, prompt: str,
                     schema: dict) -> dict: ...  # 返回符合 schema 的 JSON
+
+class AsrProvider(Protocol):
+    def transcribe(self, audio_path: str) -> list[dict]: ...
+    # 每项: {"start_ms": int, "end_ms": int, "text": str}
 ```
 
-- 实现一：`BailianEmbeddingProvider` / `BailianVisionProvider`（本期）；
+- 实现一：`BailianEmbeddingProvider` / `BailianVisionProvider` / `BailianAsrProvider`（本期）；
 - 实现二：`FakeProvider`（测试用，返回固定向量/固定 JSON，零费用，
   CI 与冒烟默认用它，真实 API 只在手动验收时开）；
-- 实现三（将来可选）：`LocalClipProvider`（本地 OpenCLIP，见第 7 节）。
+- 实现三（将来可选）：`LocalClipProvider`（本地 OpenCLIP）、`LocalAsrProvider`
+  （SenseVoiceSmall / sherpa-onnx Paraformer，避开 FunASR 的 PyTorch 重依赖）。
 
 业务代码禁止直接 import dashscope 或拼 HTTP 请求；
 所有模型调用必须经过 Provider + 第 5 节的预算闸。
@@ -90,6 +114,8 @@ DASHSCOPE_API_KEY=            # 只放本机 .env 或系统环境变量，禁止
 EMBEDDING_MODEL=qwen3-vl-embedding
 VISION_MODEL=qwen3-vl-flash
 VISION_MODEL_ESCALATION=qwen3-vl-plus
+ASR_MODEL=paraformer-v2
+ASR_MODEL_ESCALATION=qwen3-asr-flash
 MAX_JOB_BUDGET=0              # 元；0 = 禁止一切收费调用，tony 设上限后才放行
 DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 ```
@@ -104,8 +130,10 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 
 1. `MAX_JOB_BUDGET > 0` 且本任务累计预估费用 + 本次预估 ≤ 上限；
 2. 当日累计实际费用 + 本次预估 ≤ `DAILY_BUDGET_CNY`；
-3. 预估方法：按图片张数 × 单图 token 估算 × 配置单价，
-   单价写在配置里并标注核对日期，过期（>90 天）时提醒重新核价；
+3. 预估方法：图片按张数 × 单图 token 估算 × 配置单价；
+   音频按 ffprobe 实测时长（秒）× 配置单价。单价写在配置里并标注
+   核对日期，过期（>90 天）时提醒重新核价；免费额度不计入预估抵扣，
+   按全价过闸，实际扣费以账单为准；
 4. 调用后把实际 token 用量与费用写入 SQLite `model_usage` 表
    （时间、模型、输入/输出 token、费用、任务 ID、缓存命中与否），
    任务结束在汇报里给出实际花费，不许只报「调用成功」。
@@ -119,6 +147,7 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
   原图不动；审文字细节的任务可放宽到 1536px 并在日志标注。
 - **缓存**：SQLite 表 `model_cache`，键 = SHA256(图片字节) + 模型 ID +
   prompt 哈希；命中直接返回，不重复付费。向量缓存同理（键含维度配置）。
+  ASR 缓存键 = SHA256(音频字节) + 模型 ID，转写结果整表缓存。
 - **批量**：向量接口按批发送（单批张数以官方限制为准，实现时核对）；
   视觉判断可并发但上限 4，避免限流与费用失控。
 - **重试**：只对网络错误/429/5xx 重试，最多 2 次、指数退避；
@@ -126,8 +155,8 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 - **超时**：单请求 60 秒；批量任务给总时限，超时保留已完成结果可续跑。
 - **降级**：API 不可用时任务标记「视觉环节未验证」继续产出草稿，
   不许把没审过的图说成审过；汇报里如实标注。
-- **隐私**：图片会上传阿里云。含个人信息、未公开素材的图默认不发，
-  需 tony 逐批确认；普通教学素材/生成图可发。
+- **隐私**：图片与音频会上传阿里云。含个人信息、未公开素材的图片/
+  录音默认不发，需 tony 逐批确认；普通教学素材/生成图可发。
 
 ## 7. 将来换本地的触发条件
 
@@ -138,7 +167,8 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 - 需要完全离线演示；
 - 百炼对应模型退役且无合适替代。
 
-本地化顺序：先 CLIP（体积小、CPU 可跑、收益最大），VLM 最后
+本地化顺序：先 CLIP 与 ASR（体积小、CPU 可跑、收益最大；ASR 本地
+SenseVoiceSmall 约 234M 参数、CPU 可实时），VLM 最后
 （8GB 显存与 ComfyUI 冲突，收益最小）。换之前先用同一批样本
 对在线/本地做质量对照，不凭感觉切换。
 
@@ -146,7 +176,8 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 
 1. FakeProvider 单元测试：接口、缓存命中、预算闸拦截（预算 0 时零请求）；
 2. 真实小样本：tony 定上限（建议 1 元）后，10 张图向量排序 +
-   5 张图视觉判断，核对返回结构、实际 token 与费用落账；
+   5 张图视觉判断 + 1 分钟音频转写，核对返回结构、时间戳粒度、
+   实际 token/秒数与费用落账；
 3. 费用对账：`model_usage` 合计与百炼控制台账单量级一致；
 4. 断网/错密钥时降级路径正确报错、不假装成功。
 
@@ -155,4 +186,4 @@ DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 - 第一次真实调用的预算上限（等 tony 定）；
 - 是否复用已有 `BAILIAN_API_KEY` 还是为本项目单独建 Key（建议单独建，
   账单可分、泄露可单独吊销）；
-- TTS、ASR 是否同样走在线平替（另行决策，不在本文件范围）。
+- TTS 是否同样走在线平替（另行决策，不在本文件范围）。
