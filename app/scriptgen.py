@@ -15,6 +15,16 @@ calling when the estimated upper bound would exceed the cap.
 Results are cached by topic hash under output/generated/cache/;
 a cache hit never calls the API and is never charged.
 
+Batch 1 additions:
+- Duration control: estimated narration duration (FakeTTS duration
+  model) must land within +/-20% of the target; otherwise the
+  deviation is fed back to the LLM to expand/compress the narration
+  (max 2 rounds, then accepted and noted in info).
+- Math self-review: one extra LLM pass checks derivation correctness,
+  condition completeness and latex/say consistency; issues are fed
+  back for at most 1 correction round, then re-reviewed. The verdict
+  is archived as review.json next to the storyboard.
+
 API key from BAILIAN_API_KEY / DASHSCOPE_API_KEY env vars only.
 """
 from __future__ import annotations
@@ -27,6 +37,7 @@ from pathlib import Path
 
 from .storyboard import StoryboardError, parse_storyboard
 from .tts_bailian import BudgetExceeded
+from .tts_fake import estimate_duration
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 DEFAULT_LLM_MODEL = "qwen-flash"
@@ -34,6 +45,9 @@ PRICE_INPUT_CNY_PER_1M = 0.3   # conservative estimate (~2x listed price)
 PRICE_OUTPUT_CNY_PER_1M = 3.0  # conservative estimate; actual per bill
 MAX_OUTPUT_TOKENS = 4000
 MAX_RETRIES = 2
+MAX_DURATION_ROUNDS = 2
+DURATION_TOLERANCE = 0.20
+MAX_REVIEW_CORRECTIONS = 1
 
 FEW_SHOT = {
     "title": "一元二次方程求根公式推导",
@@ -81,6 +95,24 @@ Schema：
 """
 
 
+REVIEW_SYSTEM_PROMPT = """你是一名严格的数学/物理教学内容审校员。检查给定的 storyboard JSON：
+1. 公式推导是否正确、步骤是否连贯，有无跳步或错误结论；
+2. 成立条件是否完整（如分母非零、判别式符号、根号内非负、公比不等于 1）；
+3. 每步 latex 公式与 say 讲稿是否一致（讲稿读的正是屏幕上的公式）。
+只输出一个 JSON 对象，不要解释、不要 markdown 代码块：
+{"pass": true或false, "issues": [{"scene_id": str, "severity": "error"|"warning", "description": str, "suggestion": str}]}
+没有问题时 pass=true、issues=[]。不要挑格式和风格问题，只报内容正确性问题。"""
+
+
+def estimate_storyboard_duration(raw: dict) -> float:
+    """Estimated narration seconds via the FakeTTS duration model."""
+    total = 0.0
+    for scene in raw.get("scenes", []):
+        for step in scene.get("steps", []):
+            total += estimate_duration(step.get("say", ""))
+    return round(total, 2)
+
+
 class ScriptGenError(RuntimeError):
     pass
 
@@ -119,12 +151,13 @@ class ScriptGenerator:
     def total_estimated_cny(self) -> float:
         return float(self._load_ledger().get("total_estimated_cny", 0.0))
 
-    def _record(self, topic: str, usage: dict, cost: float) -> None:
+    def _record(self, topic: str, usage: dict, cost: float,
+                kind: str = "llm_scriptgen") -> None:
         ledger = self._load_ledger()
         ledger["budget_cny"] = self.budget_cny
         ledger["entries"].append({
             "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "kind": "llm_scriptgen", "model": self.model,
+            "kind": kind, "model": self.model,
             "prompt_tokens": usage.get("prompt_tokens"),
             "completion_tokens": usage.get("completion_tokens"),
             "estimated_cny": round(cost, 6),
@@ -181,49 +214,92 @@ class ScriptGenerator:
                 renderer.validate(latex)
         return raw
 
+    # -- gated LLM call ------------------------------------------------
+    def _call_llm(self, messages: list[dict], topic: str,
+                  kind: str) -> tuple[str, float]:
+        prompt_est = sum(_approx_tokens(m["content"]) for m in messages)
+        upper = estimate_llm_cost_cny(int(prompt_est), MAX_OUTPUT_TOKENS)
+        total = self.total_estimated_cny()
+        if total + upper > self.budget_cny:
+            raise BudgetExceeded(
+                f"scriptgen budget gate: cumulative estimated {total:.4f} "
+                f"+ upper bound {upper:.4f} CNY would exceed cap "
+                f"{self.budget_cny:.2f} CNY; refusing to call API")
+        text, usage = self._call_api(messages)
+        cost = estimate_llm_cost_cny(
+            int(usage.get("prompt_tokens") or prompt_est),
+            int(usage.get("completion_tokens") or _approx_tokens(text)))
+        self._record(topic, usage, cost, kind=kind)
+        return text, cost
+
+    def _review(self, raw: dict, topic: str) -> tuple[dict, float]:
+        """One LLM math self-review pass. Unparseable verdict = not pass."""
+        messages = [
+            {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
+            {"role": "user", "content":
+             "请审校下面的 storyboard JSON：\n"
+             + json.dumps(raw, ensure_ascii=False)}]
+        text, cost = self._call_llm(messages, topic, kind="llm_review")
+        cleaned = text.strip().strip("`")
+        if cleaned.startswith("json"):
+            cleaned = cleaned[4:].strip()
+        try:
+            verdict = json.loads(cleaned)
+            issues = verdict.get("issues") or []
+            passed = bool(verdict.get("pass")) and not any(
+                i.get("severity") == "error" for i in issues
+                if isinstance(i, dict))
+            return {"pass": passed, "issues": issues}, cost
+        except (json.JSONDecodeError, AttributeError):
+            return {"pass": False,
+                    "issues": [{"scene_id": "", "severity": "error",
+                                "description": "自检输出无法解析为 JSON",
+                                "suggestion": "人工抽查本分镜"}]}, cost
+
     # -- main ---------------------------------------------------------
     def generate(self, topic: str, subject: str | None = None,
-                 duration_seconds: int = 80) -> tuple[dict, dict]:
-        """Return (storyboard dict, info). Cache hit never calls the API."""
+                 duration_seconds: int = 80,
+                 review_path: str | Path | None = None) -> tuple[dict, dict]:
+        """Return (storyboard dict, info). Cache hit never calls the API.
+
+        info carries duration estimate/deviation, duration adjustment
+        rounds, and the math self-review verdict (also archived to
+        review_path, default next to the cache entry).
+        """
         key = hashlib.sha256(
             f"{self.model}|{topic}|{subject or ''}|{duration_seconds}"
             .encode("utf-8")).hexdigest()[:24]
         cache_path = self.cache_dir / f"script_{key}.json"
-        if cache_path.exists():
-            return (json.loads(cache_path.read_text(encoding="utf-8")),
-                    {"cached": True, "retries": 0, "estimated_cny": 0.0,
-                     "model": self.model})
+        meta_path = self.cache_dir / f"script_{key}.meta.json"
+        review_file = Path(review_path) if review_path else (
+            self.cache_dir / f"script_{key}.review.json")
+        if cache_path.exists() and meta_path.exists():
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            info = {**meta, "cached": True, "estimated_cny": 0.0}
+            self._write_review(review_file, info.get("review"))
+            return raw, info
 
+        target_chars = int(duration_seconds * 4.2)
         user = (f"知识点主题：{topic}\n"
                 + (f"学科：{subject}\n" if subject else "")
-                + f"目标时长：约 {duration_seconds} 秒。\n"
+                + f"目标时长：约 {duration_seconds} 秒，say 讲稿总字数约 "
+                  f"{target_chars} 字（每步一句话，步数随之增减）。\n"
                 "参考示例（结构与风格照此，内容换成新主题）：\n"
                 + json.dumps(FEW_SHOT, ensure_ascii=False))
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": user}]
 
         retries = 0
+        duration_rounds = 0
         total_cost = 0.0
         last_raw = ""
         while True:
-            prompt_est = sum(_approx_tokens(m["content"]) for m in messages)
-            upper = estimate_llm_cost_cny(int(prompt_est), MAX_OUTPUT_TOKENS)
-            total = self.total_estimated_cny()
-            if total + upper > self.budget_cny:
-                raise BudgetExceeded(
-                    f"scriptgen budget gate: cumulative estimated {total:.4f} "
-                    f"+ upper bound {upper:.4f} CNY would exceed cap "
-                    f"{self.budget_cny:.2f} CNY; refusing to call API")
-            text, usage = self._call_api(messages)
-            last_raw = text
-            cost = estimate_llm_cost_cny(
-                int(usage.get("prompt_tokens") or prompt_est),
-                int(usage.get("completion_tokens") or _approx_tokens(text)))
+            text, cost = self._call_llm(messages, topic, kind="llm_scriptgen")
             total_cost += cost
-            self._record(topic, usage, cost)
+            last_raw = text
             try:
                 raw = self._validate(text)
-                break
             except Exception as exc:  # storyboard / KaTeX / JSON errors
                 if retries >= MAX_RETRIES:
                     fail_path = self.cache_dir / f"script_{key}.failed.txt"
@@ -238,8 +314,76 @@ class ScriptGenerator:
                     {"role": "user", "content":
                      f"上面的 JSON 不合格，错误：{exc}\n"
                      "请修正后重新只输出完整 JSON 对象。"}]
+                continue
+            # Duration control: feed deviation back to expand/compress.
+            estimated = estimate_storyboard_duration(raw)
+            deviation = (estimated - duration_seconds) / duration_seconds
+            if (abs(deviation) > DURATION_TOLERANCE
+                    and duration_rounds < MAX_DURATION_ROUNDS):
+                duration_rounds += 1
+                action = "扩写" if deviation < 0 else "压缩"
+                messages = messages + [
+                    {"role": "assistant", "content": text},
+                    {"role": "user", "content":
+                     f"分镜格式合格，但讲稿估算时长约 {estimated:.0f} 秒，"
+                     f"目标 {duration_seconds} 秒，偏差 {deviation:+.0%}，"
+                     f"超出 ±20% 容差。请{action} say 讲稿（增减步数或"
+                     f"每句长度，总字数约 {target_chars} 字），保持公式"
+                     "推导正确、模板不变，重新只输出完整 JSON 对象。"}]
+                continue
+            break
+
+        # Math self-review, at most one correction round, then re-review.
+        review, cost = self._review(raw, topic)
+        total_cost += cost
+        corrections = 0
+        if not review["pass"] and corrections < MAX_REVIEW_CORRECTIONS:
+            corrections += 1
+            fix_messages = messages + [
+                {"role": "assistant",
+                 "content": json.dumps(raw, ensure_ascii=False)},
+                {"role": "user", "content":
+                 "数学自检发现以下问题：\n"
+                 + json.dumps(review["issues"], ensure_ascii=False)
+                 + "\n请修正这些问题，保持结构/模板/时长不变，"
+                   "重新只输出完整 JSON 对象。"}]
+            try:
+                fixed_text, cost = self._call_llm(
+                    fix_messages, topic, kind="llm_review_fix")
+                total_cost += cost
+                fixed = self._validate(fixed_text)
+                raw = fixed
+                review, cost = self._review(raw, topic)
+                total_cost += cost
+                review["correction_rounds"] = corrections
+            except Exception as exc:
+                review["correction_failed"] = str(exc)
+
+        estimated = estimate_storyboard_duration(raw)
+        deviation = (estimated - duration_seconds) / duration_seconds
+        info = {"cached": False, "retries": retries,
+                "estimated_cny": round(total_cost, 6),
+                "model": self.model,
+                "target_duration_seconds": duration_seconds,
+                "estimated_duration_seconds": estimated,
+                "duration_deviation_pct": round(deviation * 100, 1),
+                "duration_within_tolerance":
+                    abs(deviation) <= DURATION_TOLERANCE,
+                "duration_rounds": duration_rounds,
+                "review": review}
         cache_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
                               encoding="utf-8")
-        return raw, {"cached": False, "retries": retries,
-                     "estimated_cny": round(total_cost, 6),
-                     "model": self.model}
+        meta_path.write_text(json.dumps(info, ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+        self._write_review(review_file, review)
+        info["review_path"] = str(review_file)
+        return raw, info
+
+    @staticmethod
+    def _write_review(review_file: Path, review: dict | None) -> None:
+        if review is None:
+            return
+        review_file.parent.mkdir(parents=True, exist_ok=True)
+        review_file.write_text(
+            json.dumps(review, ensure_ascii=False, indent=2),
+            encoding="utf-8")

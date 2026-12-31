@@ -21,6 +21,8 @@ import struct
 import wave
 from pathlib import Path
 
+from .textnorm import normalize_for_speech
+
 CJK_SECONDS = 0.22
 LATIN_SECONDS = 0.09
 PUNCT_SECONDS = 0.25
@@ -63,6 +65,7 @@ class FakeTtsProvider:
         self.cache_dir = Path(cache_dir)
 
     def synthesize_sentence(self, text: str, voice: str = "fake") -> str:
+        text = normalize_for_speech(text)  # same spoken text as real TTS
         key = hashlib.sha256(f"fake|{voice}|{text}".encode("utf-8")).hexdigest()[:16]
         out = self.cache_dir / f"tts_{key}.wav"
         if not out.exists():

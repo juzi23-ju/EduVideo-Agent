@@ -24,9 +24,15 @@ BAD_TEMPLATE["scenes"][1]["template"] = "bar_chart"  # invented template
 def make_gen(tmp_path, replies, budget=1.0):
     calls = []
 
+    gen_calls = []
+
     def chat(messages):
         calls.append(messages)
-        return replies[min(len(calls) - 1, len(replies) - 1)], {
+        if "审校" in messages[0]["content"]:  # math self-review pass
+            return json.dumps({"pass": True, "issues": []}), {
+                "prompt_tokens": 1000, "completion_tokens": 100}
+        gen_calls.append(messages)
+        return replies[min(len(gen_calls) - 1, len(replies) - 1)], {
             "prompt_tokens": 1000, "completion_tokens": 800}
 
     gen = ScriptGenerator(tmp_path / "cache", budget_cny=budget,
@@ -37,18 +43,18 @@ def make_gen(tmp_path, replies, budget=1.0):
 
 def test_generate_ok_and_cache_hit(tmp_path):
     gen, calls = make_gen(tmp_path, [json.dumps(GOOD, ensure_ascii=False)])
-    raw, info = gen.generate("等比数列求和公式推导")
+    raw, info = gen.generate("等比数列求和公式推导", duration_seconds=8)
     assert raw["title"] == "等比数列求和"
     assert info["retries"] == 0 and info["estimated_cny"] > 0
-    raw2, info2 = gen.generate("等比数列求和公式推导")
-    assert info2["cached"] is True and len(calls) == 1  # no second call
+    raw2, info2 = gen.generate("等比数列求和公式推导", duration_seconds=8)
+    assert info2["cached"] is True and len(calls) == 2  # generation + review, cache hit adds none
 
 
 def test_validation_failure_retries_with_error_feedback(tmp_path):
     gen, calls = make_gen(tmp_path, [
         json.dumps(BAD_TEMPLATE, ensure_ascii=False),
         json.dumps(GOOD, ensure_ascii=False)])
-    raw, info = gen.generate("等比数列求和公式推导")
+    raw, info = gen.generate("等比数列求和公式推导", duration_seconds=8)
     assert info["retries"] == 1
     assert "bar_chart" in calls[1][-1]["content"]  # error fed back
 
@@ -56,15 +62,15 @@ def test_validation_failure_retries_with_error_feedback(tmp_path):
 def test_retry_exhaustion_keeps_raw_output(tmp_path):
     gen, calls = make_gen(tmp_path, ["not json at all"])
     with pytest.raises(ScriptGenError):
-        gen.generate("等比数列求和公式推导")
-    assert len(calls) == 3  # initial + 2 retries
+        gen.generate("等比数列求和公式推导", duration_seconds=8)
+    assert len(calls) == 3  # initial + 2 retries, review never reached
     assert list((tmp_path / "cache").glob("*.failed.txt"))
 
 
 def test_budget_gate_refuses_before_call(tmp_path):
     gen, calls = make_gen(tmp_path, [json.dumps(GOOD)], budget=0.001)
     with pytest.raises(BudgetExceeded):
-        gen.generate("等比数列求和公式推导")
+        gen.generate("等比数列求和公式推导", duration_seconds=8)
     assert calls == []
 
 
@@ -76,7 +82,7 @@ def test_shared_ledger_counts_existing_tts_entries(tmp_path):
                      "estimated_cny": 0.15232}]}), encoding="utf-8")
     gen, calls = make_gen(tmp_path, [json.dumps(GOOD, ensure_ascii=False)])
     gen.ledger_path = ledger
-    gen.generate("等比数列求和公式推导")
+    gen.generate("等比数列求和公式推导", duration_seconds=8)
     assert gen.total_estimated_cny() > 0.15232
     kinds = [e.get("kind") for e in
              json.loads(ledger.read_text(encoding="utf-8"))["entries"]]

@@ -67,17 +67,27 @@ def main(argv: list[str] | None = None) -> int:
             budget_cny=args.budget,
             model=args.llm_model or DEFAULT_LLM_MODEL,
             ledger_path=ROOT / "output" / "tts-usage.json")
-        raw, scriptgen_info = gen.generate(
-            args.topic, subject=args.subject,
-            duration_seconds=args.duration)
         sb_dir = ROOT / "examples" / slug
         sb_dir.mkdir(parents=True, exist_ok=True)
+        raw, scriptgen_info = gen.generate(
+            args.topic, subject=args.subject,
+            duration_seconds=args.duration,
+            review_path=sb_dir / "review.json")
         sb_path = sb_dir / "storyboard.json"
         sb_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
                            encoding="utf-8")
         print(f"scriptgen ok: topic={args.topic!r} model={scriptgen_info['model']} "
               f"cached={scriptgen_info['cached']} retries={scriptgen_info['retries']} "
               f"estimated_cny={scriptgen_info['estimated_cny']} -> {sb_path}")
+        print(f"duration: estimated {scriptgen_info['estimated_duration_seconds']}s "
+              f"target {scriptgen_info['target_duration_seconds']}s "
+              f"deviation {scriptgen_info['duration_deviation_pct']:+.1f}% "
+              f"within_tolerance={scriptgen_info['duration_within_tolerance']} "
+              f"adjust_rounds={scriptgen_info['duration_rounds']}")
+        review = scriptgen_info.get("review") or {}
+        print(f"math review: pass={review.get('pass')} "
+              f"issues={len(review.get('issues') or [])} "
+              f"-> {sb_dir / 'review.json'}")
         args.storyboard = str(sb_path)
         if args.generate_only:
             return 0

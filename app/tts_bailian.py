@@ -24,6 +24,8 @@ import os
 import time
 from pathlib import Path
 
+from .textnorm import normalize_for_speech
+
 DEFAULT_MODEL = "cosyvoice-v3-flash"
 DEFAULT_VOICE = "longxiaoxia_v3"  # 龙小夏·沉稳权威女声，数学讲课选定
 PRICE_CNY_PER_10K_CHARS = 0.8  # conservative estimate; actual per bill
@@ -114,6 +116,9 @@ class BailianTtsProvider:
         return audio
 
     def synthesize_sentence(self, text: str, voice: str = DEFAULT_VOICE) -> str:
+        # Speak normalized text (digits/symbols -> Chinese reading);
+        # subtitles keep the original say text (handled by caller).
+        text = normalize_for_speech(text)
         out = self._cache_path(text, voice)
         if out.exists() and out.stat().st_size > 0:
             return str(out)  # cache hit: no API call, no charge
