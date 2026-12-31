@@ -1,6 +1,7 @@
 """HTML+KaTeX renderer (docs/rendering-design.md route B).
 
-Deterministic frames: fixed 1920x1080 canvas, deviceScaleFactor=1,
+Deterministic frames: fixed canvas (1920x1080 default, 1080x1920
+portrait via --aspect 9:16), deviceScaleFactor=1,
 no wall-clock animation; one frame per narration step (static pages
 are a single frame + duration handed to FFmpeg).
 KaTeX is vendored locally in assets/katex/ -- no CDN, works offline.
@@ -27,38 +28,50 @@ class OverflowError_(ValueError):
     pass
 
 
-_CSS = """
-* { margin:0; padding:0; box-sizing:border-box; }
-html,body { width:1920px; height:1080px; overflow:hidden; }
-body { background:#0f1b2d; color:#f2f5f9; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }
-.wrap { width:1920px; height:1080px; padding:46px 130px 190px; display:flex; flex-direction:column; }
-.kicker { color:#f5b942; font-size:30px; letter-spacing:6px; margin-bottom:26px; }
-h1 { font-size:54px; font-weight:700; line-height:1.25; }
-.title-page { justify-content:center; align-items:center; text-align:center; }
-.title-page h1 { font-size:96px; }
-.title-page .subtitle { margin-top:44px; font-size:42px; color:#b9c7d9; }
-.title-page .rule { width:220px; height:8px; background:#f5b942; border-radius:4px; margin-top:56px; }
-.steps { margin-top:34px; display:flex; flex-direction:column; gap:15px; }
-.step { display:flex; align-items:center; gap:30px; padding:13px 34px; border-radius:18px;
-        background:rgba(255,255,255,0.045); border:2px solid transparent; }
-.step .no { flex:0 0 50px; height:50px; border-radius:50%; background:#233650; color:#b9c7d9;
-            font-size:30px; display:flex; align-items:center; justify-content:center; }
-.step .formula { font-size:43px; line-height:1.3; white-space:nowrap; }
-.step.current { background:rgba(245,185,66,0.14); border-color:#f5b942; }
-.step.current .no { background:#f5b942; color:#0f1b2d; font-weight:700; }
-.step.future { opacity:0.16; }
-.step.small .formula { font-size:36px; }
-.note { margin-top:48px; font-size:38px; color:#b9c7d9; line-height:1.6; }
-.conclusion .big { margin-top:70px; text-align:center; font-size:76px; padding:56px 40px;
-                   background:rgba(245,185,66,0.12); border:2px solid #f5b942; border-radius:22px; }
+def _css(width: int, height: int) -> str:
+    portrait = height > width
+    if portrait:
+        # 1080x1920: narrower measure, larger relative type, deep bottom
+        # padding keeps formulas clear of the burned-in subtitle band.
+        pad, h1, title_h1, formula = "72px 64px 340px", 62, 88, 40
+        kicker, subtitle, note, big = 30, 40, 36, 64
+        step_pad, gap = "18px 26px", 20
+    else:
+        pad, h1, title_h1, formula = "46px 130px 190px", 54, 96, 43
+        kicker, subtitle, note, big = 30, 42, 38, 76
+        step_pad, gap = "13px 34px", 15
+    return f"""
+* {{ margin:0; padding:0; box-sizing:border-box; }}
+html,body {{ width:{width}px; height:{height}px; overflow:hidden; }}
+body {{ background:#0f1b2d; color:#f2f5f9; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }}
+.wrap {{ width:{width}px; height:{height}px; padding:{pad}; display:flex; flex-direction:column; }}
+.kicker {{ color:#f5b942; font-size:{kicker}px; letter-spacing:6px; margin-bottom:26px; }}
+h1 {{ font-size:{h1}px; font-weight:700; line-height:1.25; }}
+.title-page {{ justify-content:center; align-items:center; text-align:center; }}
+.title-page h1 {{ font-size:{title_h1}px; }}
+.title-page .subtitle {{ margin-top:44px; font-size:{subtitle}px; color:#b9c7d9; }}
+.title-page .rule {{ width:220px; height:8px; background:#f5b942; border-radius:4px; margin-top:56px; }}
+.steps {{ margin-top:34px; display:flex; flex-direction:column; gap:{gap}px; }}
+.step {{ display:flex; align-items:center; gap:30px; padding:{step_pad}; border-radius:18px;
+        background:rgba(255,255,255,0.045); border:2px solid transparent; }}
+.step .no {{ flex:0 0 50px; height:50px; border-radius:50%; background:#233650; color:#b9c7d9;
+            font-size:30px; display:flex; align-items:center; justify-content:center; }}
+.step .formula {{ font-size:{formula}px; line-height:1.3; white-space:nowrap; }}
+.step.current {{ background:rgba(245,185,66,0.14); border-color:#f5b942; }}
+.step.current .no {{ background:#f5b942; color:#0f1b2d; font-weight:700; }}
+.step.future {{ opacity:0.16; }}
+.step.small .formula {{ font-size:{formula - 7}px; }}
+.note {{ margin-top:48px; font-size:{note}px; color:#b9c7d9; line-height:1.6; }}
+.conclusion .big {{ margin-top:70px; text-align:center; font-size:{big}px; padding:56px 40px;
+                   background:rgba(245,185,66,0.12); border:2px solid #f5b942; border-radius:22px; }}
 """
 
 
-def _page(body: str) -> str:
+def _page(body: str, width: int = 1920, height: int = 1080) -> str:
     katex_css = (KATEX_DIR / "katex.min.css").as_uri()
     katex_js = (KATEX_DIR / "katex.min.js").as_uri()
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<link rel="stylesheet" href="{katex_css}"><style>{_CSS}</style></head>
+<link rel="stylesheet" href="{katex_css}"><style>{_css(width, height)}</style></head>
 <body>{body}<script src="{katex_js}"></script>
 <script>
 window.renderFormulas = function() {{
@@ -131,7 +144,7 @@ class HtmlRenderer:
         tmp = ROOT / ".tmp" / "render"
         tmp.mkdir(parents=True, exist_ok=True)
         page_file = tmp / "page.html"
-        page_file.write_text(_page(body), encoding="utf-8")
+        page_file.write_text(_page(body, self.width, self.height), encoding="utf-8")
         self._page.goto(page_file.as_uri(), wait_until="load")
 
     def validate(self, latex_list: list[str]) -> None:

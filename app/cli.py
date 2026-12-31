@@ -21,7 +21,7 @@ from pathlib import Path
 from . import compose as compose_mod
 from .render_html import HtmlRenderer
 from .render_manim import render_manim_scene
-from .storyboard import load_storyboard
+from .storyboard import ASPECTS, aspect_dimensions, load_storyboard
 from .subtitles import build_srt
 from .tts_bailian import DEFAULT_VOICE, BailianTtsProvider
 from .tts_fake import FakeTtsProvider, estimate_duration
@@ -47,6 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--work", default=None)
     parser.add_argument("--tts", choices=["fake", "bailian"], default=None)
     parser.add_argument("--voice", default=DEFAULT_VOICE)
+    parser.add_argument("--aspect", choices=sorted(ASPECTS), default=None,
+                        help="canvas aspect 16:9 (1920x1080) or 9:16 "
+                             "(1080x1920 portrait); default: storyboard size")
     parser.add_argument("--budget", type=float, default=1.0,
                         help="cumulative TTS budget cap in CNY (bailian)")
     args = parser.parse_args(argv)
@@ -93,6 +96,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     board = load_storyboard(args.storyboard)
+    if args.aspect:
+        board.width, board.height = aspect_dimensions(args.aspect)
     out = Path(args.out) if args.out else (
         ROOT / "output" / f"demo-{Path(args.storyboard).parent.name}.mp4")
     work = Path(args.work) if args.work else ROOT / "output" / "work" / out.stem
@@ -141,12 +146,14 @@ def main(argv: list[str] | None = None) -> int:
                 if scene.template == "title":
                     segments.append(compose_mod.image_segment(
                         frames[0], scene_duration,
-                        seg_dir / f"{scene.scene_id}.mp4", board.fps, log))
+                        seg_dir / f"{scene.scene_id}.mp4", board.fps, log,
+                        board.width, board.height))
                 else:
                     for i, ((step, duration, _), frame) in enumerate(zip(rows, frames)):
                         segments.append(compose_mod.image_segment(
                             frame, duration,
-                            seg_dir / f"{scene.scene_id}_{i:02d}.mp4", board.fps, log))
+                            seg_dir / f"{scene.scene_id}_{i:02d}.mp4", board.fps, log,
+                            board.width, board.height))
             else:
                 video = render_manim_scene(scene, scene_duration, work / "manim",
                                            board.width, board.height, board.fps)
@@ -159,9 +166,11 @@ def main(argv: list[str] | None = None) -> int:
     srt = work / "subtitles.srt"
     srt.write_text(build_srt(subtitle_entries), encoding="utf-8")
     audio_files = [audio for _, rows in plan for _, _, audio in rows]
-    compose_mod.compose(segments, audio_files, srt, out, work, log)
+    compose_mod.compose(segments, audio_files, srt, out, work, log,
+                        board.width, board.height)
     duration = compose_mod.probe_duration(out)
     report = {"output": str(out), "tts": args.tts, "voice": voice,
+              "width": board.width, "height": board.height,
               "tts_estimated_cny": (round(tts.total_estimated_cny(), 4)
                                     if args.tts == "bailian" else 0),
               "duration_seconds": round(duration, 2),

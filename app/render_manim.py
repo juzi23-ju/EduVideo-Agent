@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from .storyboard import Scene
+from .storyboard import Scene, resolved_params
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_SCENES = {"parabola": "ParabolaScene", "vt_graph": "VtGraphScene"}
@@ -19,7 +19,9 @@ def render_manim_scene(scene: Scene, duration: float, work_dir: Path,
     work_dir.mkdir(parents=True, exist_ok=True)
     config = work_dir / f"{scene.scene_id}_config.json"
     config.write_text(json.dumps(
-        {"duration": duration, "title": scene.title}, ensure_ascii=False), encoding="utf-8")
+        {"duration": duration, "title": scene.title,
+         "params": resolved_params(scene),
+         "width": width, "height": height}, ensure_ascii=False), encoding="utf-8")
     media_dir = work_dir / "manim-media"
     env = dict(os.environ, EDUVIDEO_SCENE_CONFIG=str(config))
     cmd = [manim_python, "-m", "manim", "render",

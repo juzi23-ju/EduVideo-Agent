@@ -31,10 +31,24 @@ def probe_duration(path: Path) -> float:
     return float(out.stdout.strip())
 
 
-def image_segment(image: Path, duration: float, out: Path, fps: int, log: Path) -> Path:
+def subtitle_style(width: int, height: int) -> str:
+    """libass force_style; portrait gets smaller type, side margins for
+    wrapping, and a deeper bottom margin above the safe area."""
+    if height > width:  # 9:16 portrait
+        return ("FontName=Microsoft YaHei,FontSize=11,PrimaryColour=&HFFFFFF,"
+                "OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=0,"
+                "MarginV=64,MarginL=36,MarginR=36")
+    return ("FontName=Microsoft YaHei,FontSize=15,PrimaryColour=&HFFFFFF,"
+            "OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=34")
+
+
+def image_segment(image: Path, duration: float, out: Path, fps: int, log: Path,
+                  width: int = 1920, height: int = 1080) -> Path:
+    vf = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+          f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={fps},format=yuv420p")
     run([_ffmpeg(), "-y", "-loop", "1", "-framerate", str(fps), "-i", str(image),
-         "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264", "-preset", "medium",
-         "-crf", "18", "-pix_fmt", "yuv420p", str(out)], log)
+         "-t", f"{duration:.3f}", "-vf", vf, "-r", str(fps), "-c:v", "libx264",
+         "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", str(out)], log)
     return out
 
 
@@ -55,7 +69,8 @@ def _concat_list(paths: list[Path], list_file: Path) -> Path:
 
 
 def compose(segments: list[Path], audio_files: list[Path], srt: Path,
-            out: Path, work_dir: Path, log: Path) -> Path:
+            out: Path, work_dir: Path, log: Path,
+            width: int = 1920, height: int = 1080) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     video_list = _concat_list(segments, work_dir / "segments.txt")
     silent_video = work_dir / "video_only.mp4"
@@ -67,8 +82,7 @@ def compose(segments: list[Path], audio_files: list[Path], srt: Path,
          "-c:a", "pcm_s16le", str(narration)], log)
     # subtitles filter: run with cwd=work_dir and a relative srt name to
     # avoid Windows drive-letter escaping problems in the filter graph.
-    style = ("FontName=Microsoft YaHei,FontSize=15,PrimaryColour=&HFFFFFF,"
-             "OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=34")
+    style = subtitle_style(width, height)
     cmd = [_ffmpeg(), "-y", "-i", str(silent_video.resolve()), "-i", str(narration.resolve()),
            "-vf", f"subtitles={srt.name}:force_style='{style}'",
            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",

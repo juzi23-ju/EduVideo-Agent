@@ -82,11 +82,13 @@ Schema：
 {"title": str, "width": 1920, "height": 1080, "fps": 30, "scenes": [
   {"scene_id": "s01", "route": "html"|"manim", "template": str, "title": str,
    "subtitle": str(仅 title 模板), "kicker": str(仅 title 模板，如"数学推导"),
+   "params": object(可选, 仅 manim 模板, 见下),
    "steps": [{"latex": str(可选), "text": str(可选), "say": str}]}
 ]}
 
 硬约束：
 - HTML 模板只有 title、formula_steps、conclusion；Manim 模板只有 parabola（抛物线图形）和 vt_graph（v-t 图像）。主题与这两个图形不匹配时全部用 HTML，绝不编造模板名。
+- manim 场景可带 params（可选，不写用默认值）：parabola 可用 a/b/c（二次/一次/常数系数，a 不为 0）与 show_roots/show_vertex/show_equation/show_ticks（布尔）；vt_graph 可用 v0/v/t（初速度/末速度/时间，v 与 v0 不相等）与 show_labels/show_area_label/show_equation/show_shading（布尔）。数值须与讲稿一致，绝不编造参数名。
 - 结构：title 开场 -> formula_steps 推导（4-6 步）-> 可选 manim 图形 -> conclusion 收尾。总步数 10-14 步，每步 say 一句话、口语化、适合朗读，总时长约 70-90 秒（say 总字数约 350-500 字）。
 - latex 字段是 KaTeX 支持的 LaTeX，不带 $ 定界符；formula_steps 每步必须有 latex；conclusion 每步给 latex + text（屏幕文字）+ say。
 - say 是可朗读文本：数字和公式转中文读法（如"二分之一 a t 平方""q 的 n 次方"），不要出现 LaTeX 命令、不要出现 $。

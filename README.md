@@ -96,3 +96,19 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --topic "等比数
   ③数学自检——生成后 LLM 审校推导正确性/条件完整性/latex 与讲稿
   一致性，有问题回喂修正最多 1 轮并复检，结论存分镜同目录
   review.json，费用计入共享 1 元硬上限账本。
+
+## 批2改进（2026-12-31，只加功能、统一验证前未出新片）
+
+- Manim 模板参数化：分镜 manim 场景可带可选 `params`（旧分镜不写
+  用默认值，效果不变）。parabola：`a/b/c` 系数（a≠0）与
+  `show_roots/show_vertex/show_equation/show_ticks` 开关；vt_graph：
+  `v0/v/t`（v≠v0）与 `show_labels/show_area_label/show_equation/
+  show_shading` 开关。校验器按模板校验参数名/类型/范围，脚本生成
+  prompt 同步告知可用参数，数值须与讲稿一致。
+- 竖屏选项：`--aspect 9:16` 输出 1080×1920（默认 16:9 1920×1080；
+  分镜 JSON 也可写 `"aspect": "9:16"`）。HTML 模板布局、Manim 画布、
+  字幕样式（字号/边距）、合成编码均随 aspect 适配：
+
+```powershell
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json --aspect 9:16 --out output\demo-quadratic-portrait.mp4
+```
