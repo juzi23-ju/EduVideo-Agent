@@ -80,7 +80,8 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --topic "等比数
 # 只生成分镜不渲染：加 --generate-only；可选 --subject 学科、--duration 目标秒数、--llm-model
 ```
 
-- Manim 模板只有 parabola / vt_graph，主题不匹配时模型只能用 HTML 模板，
+- Manim 模板有 parabola / vt_graph / function_graph / geometry_triangle，
+  主题不匹配时模型只能用 HTML 模板，
   prompt 明令禁止编造模板名，校验器兜底拦截。
 - 费用与 TTS 共用累计 1 元硬上限账本 `output/tts-usage.json`；LLM 按
   token 保守估算（输入 0.3 元/百万、输出 3 元/百万，约公示价 2 倍，
@@ -128,3 +129,32 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic
   边界：自产脚本+TTS 字幕不用 ASR（分句时长对齐更准免费），ASR 只处理
   真人口播/现成素材。
 - 两项均为接口+mock 测试落地，未真调用收费 API，统一验证时再开。
+
+## 批4：向量素材库、更多 Manim 模板、网页界面（只加功能，统一验证）
+
+- 向量素材匹配 `app/materials.py`：素材登记（路径/类型/描述/标签）进
+  SQLite `data/materials.db`（不入库），描述经百炼 `qwen3-vl-embedding`
+  向量化，文本查询余弦相似度 top-k 检索；费用进共享 1 元账本
+  （kind=embedding），内容哈希缓存，`--embedding fake` 为零成本确定性
+  伪向量。本批只做素材库与检索，分镜引用素材留后续。
+
+```powershell
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-add 素材.png --desc "抛物线开口向上的示意图" --tags 数学,二次函数
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-search "二次函数图像" --top-k 5
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-list
+```
+
+- Manim 新模板：`function_graph` 通用函数图像（func_type 白名单
+  sin/cos/tan/exp/log/sqrt/poly，amplitude/frequency/phase/offset/
+  coeffs/x_min/x_max 参数，白名单解析禁止任意代码执行）与
+  `geometry_triangle` 三角形（顶点坐标参数，边长/角度/直角标记标注）。
+  注册表、校验器、脚本生成 prompt 已同步。
+- 网页界面（FastAPI 单页，无前端构建）：输入知识点/学科/时长/画幅提交
+  生成任务，后台线程跑现有流水线，任务状态轮询、成片在线播放、
+  费用账本展示。默认只监听本机：
+
+```powershell
+. D:\Projects\EduVideoAgent\scripts\env.ps1
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+# 浏览器打开 http://127.0.0.1:8765
+```

@@ -245,3 +245,266 @@ class VtGraphScene(Scene):
             self.wait(t_shade)
         self.play(*[FadeIn(m) for m in marks], run_time=t_marks)
         self.wait(hold)
+
+
+def _function_label(params: dict) -> str:
+    func = params.get("func_type", "sin")
+    amp = float(params.get("amplitude", 1.0))
+    freq = float(params.get("frequency", 1.0))
+    phase = float(params.get("phase", 0.0))
+    offset = float(params.get("offset", 0.0))
+    if func == "poly":
+        coeffs = params.get("coeffs") or [0.0, 0.0, 1.0]
+        terms = []
+        for i, c in enumerate(coeffs):
+            if c == 0:
+                continue
+            var = "" if i == 0 else ("x" if i == 1 else f"x^{i}")
+            terms.append(f"{_fmt(c)}{var}" if abs(c) != 1 or not var
+                         else ("-" if c < 0 else "") + var)
+        body = " + ".join(terms).replace("+ -", "- ") or "0"
+        return f"y = {body}"
+    inner = "x" if freq == 1 else f"{_fmt(freq)}x"
+    if phase:
+        inner += f" {'+' if phase > 0 else '-'} {_fmt(abs(phase))}"
+    amp_text = "" if amp == 1 else ("-" if amp == -1 else _fmt(amp))
+    label = f"y = {amp_text}{func}({inner})"
+    if offset:
+        label += f" {'+' if offset > 0 else '-'} {_fmt(abs(offset))}"
+    return label
+
+
+class FunctionGraphScene(Scene):
+    """Whitelist function graph (batch4): sin/cos/tan/exp/log/sqrt/poly.
+
+    Expression comes only from validated params (app/storyboard.py
+    evaluate_function); no arbitrary code execution. Out-of-domain
+    samples break the curve into segments.
+    """
+
+    def construct(self):
+        from manim import VMobject
+
+        # Import here: manim_scenes runs under .venv-manim, storyboard
+        # is pure stdlib so importing it is safe.
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        from app.storyboard import evaluate_function
+
+        cfg = _config()
+        params = cfg.get("params") or {}
+        duration = float(cfg.get("duration", 12.0))
+        title_text = cfg.get("title", "函数图像")
+        layout = _layout(cfg)
+        self.camera.background_color = "#0f1b2d"
+        x_min = float(params.get("x_min", -6.2832))
+        x_max = float(params.get("x_max", 6.2832))
+        show_labels = params.get("show_labels", True)
+        show_equation = params.get("show_equation", True)
+        show_ticks = params.get("show_ticks", True)
+
+        samples = []
+        n = 400
+        for i in range(n + 1):
+            x = x_min + (x_max - x_min) * i / n
+            samples.append((x, evaluate_function(params, x)))
+        finite = [y for _, y in samples if math.isfinite(y)]
+        y_lo = min(min(finite, default=-1.0), 0.0)
+        y_hi = max(max(finite, default=1.0), 0.0)
+        # Clip extreme ranges (tan/exp) so the interesting part shows.
+        span = y_hi - y_lo
+        if span > 20:
+            mid = (y_hi + y_lo) / 2
+            y_lo, y_hi = mid - 10, mid + 10
+        pad = max(0.5, (y_hi - y_lo) * 0.12)
+        y_lo -= pad
+        y_hi += pad
+
+        title = Text(title_text, font="Microsoft YaHei",
+                     font_size=layout["font"], color=WHITE)
+        title.to_edge(UP, buff=0.35).shift(LEFT * layout["title_shift"])
+        axes = Axes(
+            x_range=[x_min, x_max, 1], y_range=[y_lo, y_hi, 1],
+            x_length=layout["x_length"], y_length=layout["y_length"],
+            axis_config={"color": "#8fa6bf", "include_tip": True},
+            x_axis_config={"include_numbers": False},
+            y_axis_config={"include_numbers": False},
+        ).shift(DOWN * 0.05)
+        tick_labels = []
+        if show_ticks:
+            for v in range(math.ceil(x_min), math.floor(x_max) + 1):
+                if v == 0:
+                    continue
+                lab = Text(str(v), font="Microsoft YaHei", font_size=24,
+                           color="#8fa6bf")
+                lab.next_to(axes.c2p(v, 0), DOWN, buff=0.12)
+                tick_labels.append(lab)
+        # Curve as segments split at non-finite / clipped samples.
+        segments, current = [], []
+        for x, y in samples:
+            if math.isfinite(y) and y_lo <= y <= y_hi:
+                current.append(axes.c2p(x, y))
+            else:
+                if len(current) > 1:
+                    segments.append(current)
+                current = []
+        if len(current) > 1:
+            segments.append(current)
+        curves = []
+        for pts in segments:
+            curve = VMobject(color=BLUE)
+            curve.set_points_as_corners(pts)
+            curve.set_stroke(width=7)
+            curves.append(curve)
+        eq = Text(_function_label(params), font="Microsoft YaHei",
+                  font_size=layout["font"], color=YELLOW)
+        if layout["portrait"]:
+            eq.next_to(title, DOWN, buff=0.3)
+        else:
+            eq.to_edge(UP, buff=0.42).shift(RIGHT * layout["eq_shift"])
+        marks = []
+        if show_labels:
+            lab_x = Text("x", font="Microsoft YaHei", font_size=34,
+                         color="#8fa6bf")
+            lab_x.next_to(axes.c2p(x_max, 0), RIGHT, buff=0.14)
+            lab_y = Text("y", font="Microsoft YaHei", font_size=34,
+                         color="#8fa6bf")
+            lab_y.next_to(axes.c2p(0, y_hi), UP, buff=0.12)
+            marks += [lab_x, lab_y]
+
+        t_title = duration * 0.10
+        t_axes = duration * 0.18
+        t_curve = duration * 0.32
+        t_marks = duration * 0.15
+        hold = max(0.5, duration - t_title - t_axes - t_curve - t_marks)
+        self.play(FadeIn(title), run_time=t_title)
+        self.play(Create(axes), *[FadeIn(l) for l in tick_labels],
+                  run_time=t_axes)
+        curve_anims = [Create(c) for c in curves]
+        if show_equation:
+            curve_anims.append(Write(eq))
+        if curve_anims:
+            self.play(*curve_anims, run_time=t_curve)
+        else:
+            self.wait(t_curve)
+        if marks:
+            self.play(*[FadeIn(m) for m in marks], run_time=t_marks)
+        else:
+            self.wait(t_marks)
+        self.wait(hold)
+
+
+class GeometryTriangleScene(Scene):
+    """Triangle with vertex/side/angle labels (batch4).
+
+    Vertices from params ax/ay/bx/by/cx/cy; right-angle marker drawn
+    at any vertex whose angle is ~90 degrees when enabled.
+    """
+
+    def construct(self):
+        from manim import Line, Polygon
+
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        from app.storyboard import triangle_geometry
+
+        cfg = _config()
+        params = cfg.get("params") or {}
+        duration = float(cfg.get("duration", 12.0))
+        title_text = cfg.get("title", "三角形")
+        layout = _layout(cfg)
+        self.camera.background_color = "#0f1b2d"
+        geo = triangle_geometry(params)
+        pts = geo["points"]
+        show_labels = params.get("show_labels", True)
+        show_sides = params.get("show_sides", True)
+        show_angles = params.get("show_angles", True)
+        show_right = params.get("show_right_angle", True)
+
+        # Scale/translate math coords into the canvas box.
+        xs = [p[0] for p in pts.values()]
+        ys = [p[1] for p in pts.values()]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        w = max(max(xs) - min(xs), 1e-6)
+        h = max(max(ys) - min(ys), 1e-6)
+        box_w = 6.0 if layout["portrait"] else 9.0
+        box_h = 7.0 if layout["portrait"] else 4.6
+        scale = min(box_w / w, box_h / h)
+
+        def to_screen(p):
+            return [(p[0] - cx) * scale, (p[1] - cy) * scale - 0.3, 0]
+
+        screen = {k: to_screen(p) for k, p in pts.items()}
+        title = Text(title_text, font="Microsoft YaHei",
+                     font_size=layout["font"], color=WHITE)
+        title.to_edge(UP, buff=0.35)
+        tri = Polygon(screen["A"], screen["B"], screen["C"],
+                      color=BLUE, fill_opacity=0.18, stroke_width=7)
+
+        marks = []
+        if show_labels:
+            for name in "ABC":
+                dot = Dot(screen[name], color=YELLOW, radius=0.09)
+                lab = Text(name, font="Microsoft YaHei", font_size=38,
+                           color=WHITE)
+                # Push label away from centroid.
+                gx = sum(p[0] for p in screen.values()) / 3
+                gy = sum(p[1] for p in screen.values()) / 3
+                dx, dy = screen[name][0] - gx, screen[name][1] - gy
+                norm = math.hypot(dx, dy) or 1.0
+                lab.move_to([screen[name][0] + dx / norm * 0.45,
+                             screen[name][1] + dy / norm * 0.45, 0])
+                marks += [dot, lab]
+        if show_sides:
+            for side, (p, q) in {"AB": ("A", "B"), "BC": ("B", "C"),
+                                 "CA": ("C", "A")}.items():
+                mid = [(screen[p][0] + screen[q][0]) / 2,
+                       (screen[p][1] + screen[q][1]) / 2, 0]
+                lab = Text(f"{side} = {_fmt(round(geo['sides'][side], 2))}",
+                           font="Microsoft YaHei", font_size=32,
+                           color=YELLOW)
+                lab.move_to(mid)
+                marks.append(lab)
+        if show_angles:
+            for name in "ABC":
+                ang = geo["angles"][name]
+                lab = Text(f"∠{name} = {_fmt(round(ang))}°",
+                           font="Microsoft YaHei", font_size=30,
+                           color=WHITE)
+                gx = sum(p[0] for p in screen.values()) / 3
+                gy = sum(p[1] for p in screen.values()) / 3
+                lab.move_to([screen[name][0]
+                             + (gx - screen[name][0]) * 0.28,
+                             screen[name][1]
+                             + (gy - screen[name][1]) * 0.28, 0])
+                marks.append(lab)
+        if show_right:
+            for name, (p, q) in {"A": ("B", "C"), "B": ("A", "C"),
+                                 "C": ("A", "B")}.items():
+                if abs(geo["angles"][name] - 90.0) > 1.0:
+                    continue
+                v = screen[name]
+                u1 = [screen[p][i] - v[i] for i in range(2)]
+                u2 = [screen[q][i] - v[i] for i in range(2)]
+                n1 = math.hypot(*u1) or 1.0
+                n2 = math.hypot(*u2) or 1.0
+                s = 0.42
+                p1 = [v[0] + u1[0] / n1 * s, v[1] + u1[1] / n1 * s, 0]
+                p2 = [p1[0] + u2[0] / n2 * s, p1[1] + u2[1] / n2 * s, 0]
+                p3 = [v[0] + u2[0] / n2 * s, v[1] + u2[1] / n2 * s, 0]
+                marks.append(Line(p1, p2, color=WHITE, stroke_width=4))
+                marks.append(Line(p2, p3, color=WHITE, stroke_width=4))
+
+        t_title = duration * 0.10
+        t_tri = duration * 0.32
+        t_marks = duration * 0.30
+        hold = max(0.5, duration - t_title - t_tri - t_marks)
+        self.play(FadeIn(title), run_time=t_title)
+        self.play(Create(tri), run_time=t_tri)
+        if marks:
+            self.play(*[FadeIn(m) for m in marks], run_time=t_marks)
+        else:
+            self.wait(t_marks)
+        self.wait(hold)

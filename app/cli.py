@@ -62,8 +62,58 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--asr-out", default=None,
                         help="ASR output path (.srt or .json); "
                              "default: print JSON")
+    parser.add_argument("--material-add", default=None, metavar="PATH",
+                        help="register a material file and exit")
+    parser.add_argument("--desc", default=None,
+                        help="material description (with --material-add)")
+    parser.add_argument("--tags", default=None,
+                        help="comma-separated material tags")
+    parser.add_argument("--kind", default=None,
+                        choices=["image", "video", "audio", "doc", "other"],
+                        help="material kind (default: infer from suffix)")
+    parser.add_argument("--material-search", default=None, metavar="QUERY",
+                        help="semantic material search and exit")
+    parser.add_argument("--material-list", action="store_true",
+                        help="list registered materials and exit")
+    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--embedding", choices=["bailian", "fake"],
+                        default="bailian",
+                        help="embedding provider for material commands")
+    parser.add_argument("--materials-db", default=None,
+                        help="default: data/materials.db")
     args = parser.parse_args(argv)
     started = time.time()
+    if args.material_add or args.material_search or args.material_list:
+        from .materials import (BailianEmbeddingProvider,
+                                FakeEmbeddingProvider, MaterialLibrary)
+        if args.embedding == "fake":
+            provider = FakeEmbeddingProvider()
+        else:
+            provider = BailianEmbeddingProvider(
+                ROOT / "output" / "embedding-cache",
+                budget_cny=args.budget,
+                ledger_path=ROOT / "output" / "tts-usage.json")
+        library = MaterialLibrary(
+            args.materials_db or ROOT / "data" / "materials.db", provider)
+        try:
+            if args.material_add:
+                if not args.desc:
+                    parser.error("--material-add requires --desc")
+                tags = ([t.strip() for t in args.tags.split(",")
+                         if t.strip()] if args.tags else [])
+                item = library.add(args.material_add, args.desc,
+                                   tags=tags, kind=args.kind)
+                print(json.dumps(item, ensure_ascii=False, indent=2))
+            elif args.material_search:
+                results = library.search(args.material_search,
+                                         top_k=args.top_k, kind=args.kind)
+                print(json.dumps(results, ensure_ascii=False, indent=2))
+            else:
+                print(json.dumps(library.list(kind=args.kind),
+                                 ensure_ascii=False, indent=2))
+        finally:
+            library.close()
+        return 0
     if args.asr:
         from .asr_bailian import BailianAsrProvider, sentences_to_srt
         provider = BailianAsrProvider(

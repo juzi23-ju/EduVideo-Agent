@@ -22,4 +22,4 @@ smoke/*.db
 
 output/
 *.srt
-
+data/materials.db

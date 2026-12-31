@@ -7,12 +7,14 @@ step:  {latex?, text?, say}  -- latex has no $ delimiters, say is narration.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROUTES = {"html", "manim"}
 HTML_TEMPLATES = {"title", "formula_steps", "conclusion"}
-MANIM_TEMPLATES = {"parabola", "vt_graph"}
+MANIM_TEMPLATES = {"parabola", "vt_graph", "function_graph",
+                   "geometry_triangle"}
 
 # Canvas presets for CLI --aspect. Default stays 16:9 for old storyboards.
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
@@ -47,6 +49,36 @@ MANIM_PARAM_SPECS: dict[str, dict[str, tuple]] = {
         "show_equation": ("bool", True, None, None),
         "show_shading": ("bool", True, None, None),
     },
+    # function_graph: y = amplitude * f(frequency*x + phase) + offset,
+    # f from whitelist; poly uses coeffs [c0, c1, ...] (ascending).
+    "function_graph": {
+        "func_type": ("enum", "sin",
+                      ("sin", "cos", "tan", "exp", "log", "sqrt", "poly"),
+                      None),
+        "amplitude": ("number", 1.0, -10.0, 10.0),
+        "frequency": ("number", 1.0, 0.1, 10.0),
+        "phase": ("number", 0.0, -6.2832, 6.2832),
+        "offset": ("number", 0.0, -10.0, 10.0),
+        "coeffs": ("number_list", [0.0, 0.0, 1.0], -10.0, 10.0),
+        "x_min": ("number", -6.2832, -50.0, 50.0),
+        "x_max": ("number", 6.2832, -50.0, 50.0),
+        "show_labels": ("bool", True, None, None),
+        "show_equation": ("bool", True, None, None),
+        "show_ticks": ("bool", True, None, None),
+    },
+    # geometry_triangle: vertices A/B/C coordinates.
+    "geometry_triangle": {
+        "ax": ("number", 0.0, -20.0, 20.0),
+        "ay": ("number", 0.0, -20.0, 20.0),
+        "bx": ("number", 4.0, -20.0, 20.0),
+        "by": ("number", 0.0, -20.0, 20.0),
+        "cx": ("number", 0.0, -20.0, 20.0),
+        "cy": ("number", 3.0, -20.0, 20.0),
+        "show_labels": ("bool", True, None, None),
+        "show_sides": ("bool", True, None, None),
+        "show_angles": ("bool", True, None, None),
+        "show_right_angle": ("bool", True, None, None),
+    },
 }
 
 
@@ -68,6 +100,21 @@ def validate_manim_params(template: str, params, where: str) -> dict:
             if not isinstance(value, bool):
                 raise StoryboardError(f"{where}: param {key} must be a boolean")
             cleaned[key] = value
+        elif kind == "enum":
+            if value not in lo:
+                raise StoryboardError(
+                    f"{where}: param {key} must be one of {list(lo)}, "
+                    f"got {value!r}")
+            cleaned[key] = value
+        elif kind == "number_list":
+            if (not isinstance(value, list) or not 1 <= len(value) <= 5
+                    or any(isinstance(v, bool)
+                           or not isinstance(v, (int, float))
+                           or not (lo <= float(v) <= hi) for v in value)):
+                raise StoryboardError(
+                    f"{where}: param {key} must be a list of 1-5 numbers "
+                    f"in [{lo}, {hi}]")
+            cleaned[key] = [float(v) for v in value]
         else:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise StoryboardError(f"{where}: param {key} must be a number")
@@ -81,13 +128,98 @@ def validate_manim_params(template: str, params, where: str) -> dict:
         raise StoryboardError(f"{where}: param a must be non-zero for parabola")
     if template == "vt_graph" and merged["v"] == merged["v0"]:
         raise StoryboardError(f"{where}: params v and v0 must differ for vt_graph")
+    if template == "function_graph":
+        if merged["amplitude"] == 0:
+            raise StoryboardError(
+                f"{where}: param amplitude must be non-zero")
+        if merged["x_min"] >= merged["x_max"]:
+            raise StoryboardError(
+                f"{where}: params x_min must be < x_max")
+    if template == "geometry_triangle":
+        area2 = abs((merged["bx"] - merged["ax"])
+                    * (merged["cy"] - merged["ay"])
+                    - (merged["cx"] - merged["ax"])
+                    * (merged["by"] - merged["ay"]))
+        if area2 < 1e-6:
+            raise StoryboardError(
+                f"{where}: triangle vertices must not be collinear")
     return cleaned
 
 
 def resolved_params(scene: "Scene") -> dict:
     """Template defaults merged with the scene's validated params."""
     specs = MANIM_PARAM_SPECS.get(scene.template, {})
-    return {k: spec[1] for k, spec in specs.items()} | dict(scene.params)
+    defaults = {k: (list(spec[1]) if isinstance(spec[1], list)
+                    else spec[1]) for k, spec in specs.items()}
+    return defaults | dict(scene.params)
+
+
+FUNCTION_TYPES = ("sin", "cos", "tan", "exp", "log", "sqrt", "poly")
+
+
+def evaluate_function(params: dict, x: float) -> float:
+    """Whitelist function evaluation for function_graph (no eval/exec).
+
+    y = amplitude * f(frequency*x + phase) + offset; poly ignores
+    frequency/phase and uses coeffs ascending. Out-of-domain points
+    (log/sqrt of negative, tan asymptote, exp overflow) return nan so
+    the scene can break the curve there.
+    """
+    func = params.get("func_type", "sin")
+    if func not in FUNCTION_TYPES:
+        raise StoryboardError(f"unknown func_type {func!r}")
+    amplitude = float(params.get("amplitude", 1.0))
+    offset = float(params.get("offset", 0.0))
+    if func == "poly":
+        coeffs = params.get("coeffs") or [0.0, 0.0, 1.0]
+        return amplitude * sum(c * x ** i for i, c in enumerate(coeffs)) + offset
+    t = float(params.get("frequency", 1.0)) * x + float(params.get("phase", 0.0))
+    try:
+        if func == "sin":
+            y = math.sin(t)
+        elif func == "cos":
+            y = math.cos(t)
+        elif func == "tan":
+            if abs(math.cos(t)) < 1e-3:
+                return float("nan")
+            y = math.tan(t)
+        elif func == "exp":
+            y = math.exp(t)
+        elif func == "log":
+            if t <= 0:
+                return float("nan")
+            y = math.log(t)
+        else:  # sqrt
+            if t < 0:
+                return float("nan")
+            y = math.sqrt(t)
+    except OverflowError:
+        return float("nan")
+    return amplitude * y + offset
+
+
+def triangle_geometry(params: dict) -> dict:
+    """Side lengths / angles (degrees) for geometry_triangle params."""
+    a = (float(params.get("ax", 0.0)), float(params.get("ay", 0.0)))
+    b = (float(params.get("bx", 4.0)), float(params.get("by", 0.0)))
+    c = (float(params.get("cx", 0.0)), float(params.get("cy", 3.0)))
+
+    def dist(p, q):
+        return math.hypot(p[0] - q[0], p[1] - q[1])
+
+    def angle(p, vertex, q):
+        v1 = (p[0] - vertex[0], p[1] - vertex[1])
+        v2 = (q[0] - vertex[0], q[1] - vertex[1])
+        denom = math.hypot(*v1) * math.hypot(*v2)
+        cosang = max(-1.0, min(1.0,
+                               (v1[0] * v2[0] + v1[1] * v2[1]) / denom))
+        return math.degrees(math.acos(cosang))
+
+    return {"points": {"A": a, "B": b, "C": c},
+            "sides": {"AB": dist(a, b), "BC": dist(b, c),
+                      "CA": dist(c, a)},
+            "angles": {"A": angle(b, a, c), "B": angle(a, b, c),
+                       "C": angle(a, c, b)}}
 
 
 class StoryboardError(ValueError):
