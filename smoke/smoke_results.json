@@ -1,0 +1,43 @@
+{
+  "passed": 7,
+  "total": 7,
+  "results": [
+    {
+      "name": "core_imports",
+      "ok": true,
+      "detail": "python=3.11.18 exe=D:\\Projects\\EduVideoAgent\\.venv\\Scripts\\python.exe"
+    },
+    {
+      "name": "sqlite_fts5_foreign_keys",
+      "ok": true,
+      "detail": "foreign_keys=1 hit=('教育视频',)"
+    },
+    {
+      "name": "fastapi_health",
+      "ok": true,
+      "detail": "HTTP 200 {\"status\":\"ok\",\"service\":\"eduvideo-agent\"}"
+    },
+    {
+      "name": "ffmpeg_libx264_aac",
+      "ok": true,
+      "detail": "rc=0 streams=['h264', 'aac'] size=187983"
+    },
+    {
+      "name": "manim_render_chinese_text",
+      "ok": true,
+      "detail": "rc=0 duration=2.53s file=D:\\Projects\\EduVideoAgent\\smoke\\manim_test.mp4 tail=                                                                    \n\nAnimation 1: Create(Axes of 2 submobjects), etc.:   0%|          | 0/1 [00:00<?, ?it/s]\n                                                                                       \n\nAnimation 2: FadeIn(Text('圆与坐标轴')):   0%|          | 0/1 [00:00<?, ?it/s]\n                                                                              \n"
+    },
+    {
+      "name": "playwright_chromium_screenshot",
+      "ok": true,
+      "detail": "size=(1280, 720) bytes=374005"
+    },
+    {
+      "name": "ffmpeg_combine_manim_html",
+      "ok": true,
+      "detail": "rc=0 duration=4.53s streams=['h264', 'aac'] tail=] ref P L0: 91.2%  0.9%  6.0%  1.8%  0.1%\n[libx264 @ 000001a678bf7cc0] ref B L0: 37.9% 60.6%  1.5%\n[libx264 @ 000001a678bf7cc0] ref B L1: 99.1%  0.9%\n[libx264 @ 000001a678bf7cc0] kb/s:50.31\n[aac @ 000001a678bf8b00] Qavg: 120.000  Tr: 0.0%  TNS(L): 0.0%  TNS(S): 0.0%  M/S: 0.0%  I/S: 0.0%  PNS: 0.0%\n"
+    }
+  ],
+  "mathtex": "not_installed_no_latex",
+  "comfyui_generation": "not_run"
+}

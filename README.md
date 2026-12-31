@@ -1,0 +1,26 @@
+# EduVideo Agent
+
+Windows 本机教育视频 Agent 项目。环境按
+`EduVideo_Agent_环境安装与AI交接清单 V1.0` 的 P0 清单搭建，
+全部位于 `D:\Projects\EduVideoAgent`，缓存与浏览器也在 D 盘。
+
+## 先读
+
+- `environment_report.md`：实机盘点、版本、路径、未验证项
+- `requirements-p0.lock.txt` / `requirements-manim.lock.txt`：锁定版本
+- `smoke/smoke_report.md`：冒烟测试结果
+
+## 每次开工
+
+```powershell
+. D:\Projects\EduVideoAgent\scripts\env.ps1
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+# http://127.0.0.1:8765/health
+```
+
+- 主环境：`.venv`（Python 3.11，FastAPI / Playwright 等）
+- Manim 环境：`.venv-manim`（单独隔离）
+- FFmpeg：`.tools\ffmpeg\bin\ffmpeg.exe`（含 ffprobe）
+- ComfyUI：复用已有 `D:\AI\ComfyUI\ComfyUI_windows_portable`，不要改它的 Python/torch
+- GPU 任务并发 = 1；收费 API 默认关闭（`MAX_JOB_BUDGET=0`）
+- P1（PyTorch/CLIP/ASR/VLM/TTS/视频大模型）未安装，启用前先汇报下载量与费用

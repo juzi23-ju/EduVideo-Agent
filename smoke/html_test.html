@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EduVideo HTML Smoke</title>
+<style>
+  body { margin:0; width:1280px; height:720px; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif;
+         background:linear-gradient(135deg,#12355b,#1b7f79); color:#fff; display:flex;
+         flex-direction:column; align-items:center; justify-content:center; }
+  h1 { font-size:64px; margin:0 0 16px; }
+  p { font-size:32px; margin:0; opacity:.92; }
+  canvas { margin-top:36px; background:rgba(255,255,255,.12); border-radius:16px; }
+</style>
+</head>
+<body>
+  <h1>教育视频 HTML 冒烟测试</h1>
+  <p>中文字体与布局检查 · 1280×720</p>
+  <canvas id="c" width="640" height="180"></canvas>
+  <script>
+    const ctx = document.getElementById('c').getContext('2d');
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 6; ctx.beginPath();
+    for (let x = 0; x <= 640; x += 8) {
+      const y = 90 + Math.sin(x / 55) * 55;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  </script>
+</body>
+</html>
