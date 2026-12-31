@@ -257,3 +257,19 @@ SenseVoiceSmall 约 234M 参数、CPU 可实时，TTS 本地 Piper 中文模型�
 - 首例「等比数列求和公式推导」：0 重试一次过，推导数学正确（含 q≠1 与
   q=1 特殊情况），LLM 估算 0.0022 元；成片 52.5 秒，短于 80 秒目标，
   时长控制是已知短板。
+
+## ComfyUI 生图（批5，本地可选素材补充）
+
+- 定位：可选配图来源，不是流水线必需环节；公式/图形仍走
+  KaTeX/Manim 程序化渲染，生图只补插图类素材。
+- 实现 `app/comfyui_client.py`：HTTP API 客户端，SDXL Turbo
+  checkpoint（Juzi 现有 `sd_xl_turbo_1.0_fp16.safetensors`，未下载
+  新模型），workflow 参数化（提示词/负面/宽高/步数/seed），轮询
+  history、下载到 `output/materials/`、登记素材库。
+- 安全边界：真实生图须 tony 明确点头（此前只验证 API 可达、未生图）；
+  默认不自动启动服务，未启动时报错给手动命令；`--comfyui-start`
+  显式启动也只监听 127.0.0.1、隐藏窗口。GPU 任务串行（文件锁），
+  不与 Manim/渲染并发抢 8GB 显存。
+- 费用：本地生图零 API 费用；素材登记的向量化若走百炼则进共享
+  账本，`--embedding fake` 可零成本。模型许可证未核验，商用前确认。
+- 未做：分镜场景引用配图、图生图/局部重绘、批量生成队列。

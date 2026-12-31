@@ -158,3 +158,23 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-list
 D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 # 浏览器打开 http://127.0.0.1:8765
 ```
+
+## 批5：ComfyUI 生图接入（只加功能，未真生图）
+
+- `app/comfyui_client.py`：ComfyUI HTTP API 客户端（默认
+  `http://127.0.0.1:8188`，可用 `COMFYUI_BASE_URL`/`--comfyui-url` 改）：
+  健康检查（`/system_stats`）→ 提交 SDXL Turbo 文生图 workflow
+  （提示词/负面提示词/宽高/步数/seed）→ 轮询 `/history` → 下载到
+  `output/materials/` 并登记进批4素材库（描述=提示词，标签
+  comfyui/generated）。`FakeComfyClient` 供测试/离线。
+- 边界：真实生图须 tony 明确点头；服务未启动时只报错并给出手动启动
+  命令，不擅自启动。`--comfyui-start` 显式开关才启动（默认关，隐藏
+  窗口、只监听 127.0.0.1）。GPU 串行：生图持 `output/.gpu.lock`
+  文件锁，8GB 显存不与 Manim/渲染并发（渲染侧尚未取锁，属已知缺口）。
+- 分镜引用配图留后续；本批只生成+登记素材。SDXL Turbo 许可证未核验，
+  商用前单独确认。
+
+```powershell
+# 需先手动启动 ComfyUI 且经 tony 同意真生图；--embedding fake 零成本登记
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --image-gen "clean flat illustration of a parabola, textbook style" --image-size 1024x576 --embedding fake
+```

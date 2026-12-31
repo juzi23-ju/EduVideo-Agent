@@ -29,6 +29,48 @@ from .tts_fake import FakeTtsProvider, estimate_duration
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def run_image_gen(args) -> int:
+    """--image-gen: ComfyUI txt2img -> output/materials/ + register."""
+    from .comfyui_client import (DEFAULT_BASE_URL, DEFAULT_NEGATIVE,
+                                 ComfyClient, ComfyError)
+    from .materials import (BailianEmbeddingProvider,
+                            FakeEmbeddingProvider, MaterialLibrary)
+    try:
+        width_s, height_s = args.image_size.lower().split("x", 1)
+        width, height = int(width_s), int(height_s)
+    except ValueError:
+        raise SystemExit("--image-size must look like 1024x576")
+    client = ComfyClient(base_url=args.comfyui_url or DEFAULT_BASE_URL)
+    try:
+        client.ensure_running(start=args.comfyui_start)
+        result = client.generate(
+            args.image_gen, ROOT / "output" / "materials",
+            negative=args.image_negative or DEFAULT_NEGATIVE,
+            width=width, height=height, steps=args.image_steps,
+            seed=args.image_seed,
+            lock_path=ROOT / "output" / ".gpu.lock")
+    except ComfyError as exc:
+        print(f"image-gen failed: {exc}", file=sys.stderr)
+        return 1
+    if args.embedding == "fake":
+        provider = FakeEmbeddingProvider()
+    else:
+        provider = BailianEmbeddingProvider(
+            ROOT / "output" / "embedding-cache",
+            budget_cny=args.budget,
+            ledger_path=ROOT / "output" / "tts-usage.json")
+    library = MaterialLibrary(
+        args.materials_db or ROOT / "data" / "materials.db", provider)
+    try:
+        item = library.add(result["path"], result["prompt"],
+                           tags=["comfyui", "generated"], kind="image")
+    finally:
+        library.close()
+    print(json.dumps({"image": result, "material": item},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="EduVideo storyboard -> mp4")
     parser.add_argument("storyboard", nargs="?", default=None)
@@ -81,8 +123,27 @@ def main(argv: list[str] | None = None) -> int:
                         help="embedding provider for material commands")
     parser.add_argument("--materials-db", default=None,
                         help="default: data/materials.db")
+    parser.add_argument("--image-gen", default=None, metavar="PROMPT",
+                        help="generate one image via local ComfyUI "
+                             "(SDXL Turbo) into output/materials/ and "
+                             "register it in the material library, "
+                             "then exit; needs ComfyUI running and "
+                             "tony's go-ahead for real generation")
+    parser.add_argument("--image-negative", default=None)
+    parser.add_argument("--image-size", default="1024x576",
+                        help="WIDTHxHEIGHT, multiples of 8")
+    parser.add_argument("--image-steps", type=int, default=4)
+    parser.add_argument("--image-seed", type=int, default=None)
+    parser.add_argument("--comfyui-url", default=None,
+                        help="default: COMFYUI_BASE_URL or "
+                             "http://127.0.0.1:8188")
+    parser.add_argument("--comfyui-start", action="store_true",
+                        help="explicitly launch ComfyUI hidden on "
+                             "127.0.0.1 if not running (default off)")
     args = parser.parse_args(argv)
     started = time.time()
+    if args.image_gen:
+        return run_image_gen(args)
     if args.material_add or args.material_search or args.material_list:
         from .materials import (BailianEmbeddingProvider,
                                 FakeEmbeddingProvider, MaterialLibrary)
