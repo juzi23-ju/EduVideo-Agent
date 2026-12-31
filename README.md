@@ -9,7 +9,7 @@ Windows 本机教育视频 Agent 项目。环境按
 - `environment_report.md`：实机盘点、版本、路径、未验证项
 - `requirements-p0.lock.txt` / `requirements-manim.lock.txt`：锁定版本
 - `smoke/smoke_report.md`：冒烟测试结果
-- `docs/model-services-design.md`：CLIP/VLM/ASR 百炼平替设计（本地不装大模型）
+- `docs/model-services-design.md`：CLIP/VLM/ASR/TTS 百炼平替设计（本地不装大模型）
 
 ## 每次开工
 
@@ -24,6 +24,6 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --hos
 - FFmpeg：`.tools\ffmpeg\bin\ffmpeg.exe`（含 ffprobe）
 - ComfyUI：复用已有 `D:\AI\ComfyUI\ComfyUI_windows_portable`，不要改它的 Python/torch
 - GPU 任务并发 = 1；收费 API 默认关闭（`MAX_JOB_BUDGET=0`）
-- CLIP/VLM/ASR 已定走百炼在线平替（见 docs/model-services-design.md），本地不装；
+- CLIP/VLM/ASR/TTS 已定走百炼在线平替（见 docs/model-services-design.md），本地不装；
   收费调用默认关闭（预算 0），启用前 tony 定上限
-- 其余 P1（LaTeX/Remotion/TTS/视频大模型）未安装，启用前先汇报下载量与费用
+- 其余 P1（LaTeX/Remotion/视频大模型）未安装，启用前先汇报下载量与费用

@@ -165,6 +165,7 @@ cd D:\Projects\EduVideoAgent
 tony 拍板：CLIP 与 VLM 不装本地模型，改走阿里云百炼在线平替
 （向量 `qwen3-vl-embedding`、视觉判断 `qwen3-vl-flash` 默认 /
 `qwen3-vl-plus` 升级），独立 PyTorch 环境不建。
-ASR 同样走百炼平替（`paraformer-v2` 默认、`qwen3-asr-flash` 升级）。
+ASR 同样走百炼平替（`paraformer-v2` 默认、`qwen3-asr-flash` 升级），
+TTS 同样走百炼平替（`cosyvoice-v3.5-flash` 默认、`cosyvoice-v3.5-plus` 升级，按句合成缓存）。
 设计见 `docs/model-services-design.md`。收费调用默认关闭（预算 0），
 尚未实现、尚未调用，第一次真实调用前由 tony 定预算上限。
