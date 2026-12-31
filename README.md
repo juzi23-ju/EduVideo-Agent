@@ -9,6 +9,7 @@ Windows 本机教育视频 Agent 项目。环境按
 - `environment_report.md`：实机盘点、版本、路径、未验证项
 - `requirements-p0.lock.txt` / `requirements-manim.lock.txt`：锁定版本
 - `smoke/smoke_report.md`：冒烟测试结果
+- `docs/model-services-design.md`：CLIP/VLM 百炼平替设计（本地不装大模型）
 
 ## 每次开工
 

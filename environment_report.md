@@ -159,3 +159,11 @@ cd D:\Projects\EduVideoAgent
 - `scripts\env.ps1`、`app\main.py`（最小 /health 服务）
 - `smoke\`（冒烟脚本、场景、HTML、产物、报告）
 - `logs\`（安装与 ComfyUI 检查日志）
+
+## 9. 追加决策（2026-12-31 晚）
+
+tony 拍板：CLIP 与 VLM 不装本地模型，改走阿里云百炼在线平替
+（向量 `qwen3-vl-embedding`、视觉判断 `qwen3-vl-flash` 默认 /
+`qwen3-vl-plus` 升级），独立 PyTorch 环境不建。
+设计见 `docs/model-services-design.md`。收费调用默认关闭（预算 0），
+尚未实现、尚未调用，第一次真实调用前由 tony 定预算上限。
