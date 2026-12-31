@@ -82,7 +82,8 @@ def _scene_body(scene: Scene, current: int) -> str:
     title = html_lib.escape(scene.title)
     if scene.template == "title":
         sub = html_lib.escape(scene.subtitle or "")
-        return (f'<div class="wrap title-page"><div class="kicker">EDUVIDEO · 数学推导</div>'
+        kicker = html_lib.escape(scene.kicker or "EDUVIDEO")
+        return (f'<div class="wrap title-page"><div class="kicker">{kicker}</div>'
                 f'<h1>{title}</h1><div class="subtitle">{sub}</div><div class="rule"></div></div>')
     if scene.template == "conclusion":
         step = scene.steps[current]

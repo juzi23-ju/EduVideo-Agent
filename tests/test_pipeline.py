@@ -68,3 +68,19 @@ def test_bad_latex_is_rejected_before_render():
         renderer.validate([r"x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}"])  # good formula passes
         with pytest.raises(LatexError):
             renderer.validate([r"\frac{1}{"])  # unclosed brace must be caught
+
+
+def test_physics_storyboard_loads_with_kicker():
+    board = load_storyboard(ROOT / "examples" / "physics-vt" / "storyboard.json")
+    assert [s.route for s in board.scenes] == ["html", "html", "manim", "html", "html"]
+    assert board.scenes[0].kicker == "EDUVIDEO · 物理推导"
+    assert board.scenes[2].template == "vt_graph"
+
+
+def test_manim_template_registry_consistent():
+    from app.render_manim import TEMPLATE_SCENES
+    from app.storyboard import MANIM_TEMPLATES
+    assert set(TEMPLATE_SCENES) == MANIM_TEMPLATES
+    scenes_src = (ROOT / "app" / "manim_scenes.py").read_text(encoding="utf-8")
+    for cls in TEMPLATE_SCENES.values():
+        assert f"class {cls}" in scenes_src

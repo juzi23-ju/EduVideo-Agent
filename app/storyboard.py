@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROUTES = {"html", "manim"}
 HTML_TEMPLATES = {"title", "formula_steps", "conclusion"}
-MANIM_TEMPLATES = {"parabola"}
+MANIM_TEMPLATES = {"parabola", "vt_graph"}
 
 
 class StoryboardError(ValueError):
@@ -34,6 +34,7 @@ class Scene:
     title: str
     steps: list[Step] = field(default_factory=list)
     subtitle: str | None = None
+    kicker: str | None = None
 
 
 @dataclass
@@ -86,7 +87,8 @@ def parse_storyboard(raw: dict) -> Storyboard:
                 raise StoryboardError(f"{where}.steps[{j}]: formula_steps requires latex")
             steps.append(Step(say=say, latex=latex, text=st.get("text")))
         scenes.append(Scene(scene_id=scene_id, route=route, template=template,
-                            title=s["title"], steps=steps, subtitle=s.get("subtitle")))
+                            title=s["title"], steps=steps, subtitle=s.get("subtitle"),
+                            kicker=s.get("kicker")))
     return Storyboard(title=raw.get("title", ""), scenes=scenes,
                       width=int(raw.get("width", 1920)), height=int(raw.get("height", 1080)),
                       fps=int(raw.get("fps", 30)))

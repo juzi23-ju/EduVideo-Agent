@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="EduVideo storyboard -> mp4")
     parser.add_argument("storyboard")
-    parser.add_argument("--out", default=str(ROOT / "output" / "demo-quadratic.mp4"))
+    parser.add_argument("--out", default=None,
+                        help="default: output/demo-<storyboard dir>.mp4")
     parser.add_argument("--work", default=None)
     parser.add_argument("--tts", choices=["fake", "bailian"], default="fake")
     parser.add_argument("--voice", default=DEFAULT_VOICE)
@@ -38,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
 
     board = load_storyboard(args.storyboard)
-    out = Path(args.out)
+    out = Path(args.out) if args.out else (
+        ROOT / "output" / f"demo-{Path(args.storyboard).parent.name}.mp4")
     work = Path(args.work) if args.work else ROOT / "output" / "work" / out.stem
     work.mkdir(parents=True, exist_ok=True)
     log = work / "pipeline.log"

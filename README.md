@@ -57,3 +57,12 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe scripts\audition_voices.py  #
 
 分镜格式见 `examples/quadratic/storyboard.json` 与 `docs/rendering-design.md`。
 
+
+## 第二条演示（通用性验证）
+
+物理主题 v-t 图像面积=位移，复用同一流水线，仅新增分镜与
+Manim `vt_graph` 模板：
+
+```powershell
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\physics-vt\storyboard.json --tts bailian --out output\demo-physics-vt-voiced.mp4
+```

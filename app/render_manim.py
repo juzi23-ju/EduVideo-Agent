@@ -9,7 +9,7 @@ from pathlib import Path
 from .storyboard import Scene
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATE_SCENES = {"parabola": "ParabolaScene"}
+TEMPLATE_SCENES = {"parabola": "ParabolaScene", "vt_graph": "VtGraphScene"}
 
 
 def render_manim_scene(scene: Scene, duration: float, work_dir: Path,
