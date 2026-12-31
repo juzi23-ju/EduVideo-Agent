@@ -1,7 +1,7 @@
 # 模型服务设计：CLIP / VLM / ASR / TTS 百炼平替
 
 - 决策日期：2026-12-31（tony 拍板）
-- 状态：设计已定，**尚未实现、尚未调用任何收费 API**
+- 状态：TTS 已实现并首测（2026-12-31，预算上限 1 元）；其余三类仍为设计
 - 适用范围：EduVideo Agent 中一切「图文向量匹配」「看图判断」「语音转文字」与「语音合成配音」能力
 
 ## 1. 决策
@@ -21,8 +21,8 @@
 | 难例复核 | 同上 | `qwen3-vl-plus`（升级档） | 输入 1 元/百万，输出 10 元/百万（≤32K 档） |
 | 语音转文字（ASR 的活） | faster-whisper / SenseVoiceSmall 本地模型 | `paraformer-v2`（默认，录音文件识别） | 0.00008 元/秒（约 0.288 元/小时）；每月 10 小时免费额度 |
 | ASR 难例升级 | 同上 | `qwen3-asr-flash` 或 `fun-asr` | 0.00022 元/秒（约 0.79 元/小时）；10 小时免费额度（90 天） |
-| 语音合成配音（TTS 的活） | Piper / Kokoro / CosyVoice 本地模型 | `cosyvoice-v3.5-flash`（默认）；`qwen3-tts-flash` 同价备选 | 0.8 元/万字符；免费额度 1 万字符（汉字计 2 字符，约合 5000 汉字） |
-| TTS 升级档 | 同上 | `cosyvoice-v3.5-plus` | 1.5 元/万字符；表现力更强，支持声音复刻/指令控制 |
+| 语音合成配音（TTS 的活） | Piper / Kokoro / CosyVoice 本地模型 | `cosyvoice-v3-flash`（默认，系统音色）；`qwen3-tts-flash` 同价备选 | 0.8 元/万字符；免费额度 1 万字符（汉字计 2 字符，约合 5000 汉字） |
+| TTS 升级档 | 同上 | `cosyvoice-v3.5-flash` / `cosyvoice-v3.5-plus` | 0.8 / 1.5 元/万字符；**不支持系统音色**，仅声音复刻/声音设计，留作复刻升级 |
 
 价格是核对日口径，调用前以百炼控制台实时价为准；模型 ID 全部走配置，
 不写死在业务代码里（模型会退役/改名，换 ID 只改 `.env`）。
@@ -142,9 +142,9 @@ VISION_MODEL=qwen3-vl-flash
 VISION_MODEL_ESCALATION=qwen3-vl-plus
 ASR_MODEL=paraformer-v2
 ASR_MODEL_ESCALATION=qwen3-asr-flash
-TTS_MODEL=cosyvoice-v3.5-flash
-TTS_MODEL_ESCALATION=cosyvoice-v3.5-plus
-TTS_VOICE=
+TTS_MODEL=cosyvoice-v3-flash
+TTS_MODEL_ESCALATION=cosyvoice-v3.5-plus  # 仅复刻/设计音色，无系统音色
+TTS_VOICE=longxiaoxia_v3  # 龙小夏·沉稳权威女声（2026-12-31 选定）
 MAX_JOB_BUDGET=0              # 元；0 = 禁止一切收费调用，tony 设上限后才放行
 DAILY_BUDGET_CNY=0            # 元/天；0 = 禁止
 ```
@@ -218,3 +218,16 @@ SenseVoiceSmall 约 234M 参数、CPU 可实时，TTS 本地 Piper 中文模型�
 - 是否复用已有 `BAILIAN_API_KEY` 还是为本项目单独建 Key（建议单独建，
   账单可分、泄露可单独吊销）；
 - TTS 默认音色选哪个（首测时试听 2–3 个官方音色后由 tony 定）。
+
+
+## 8. TTS 实现记录（2026-12-31）
+
+- 纠正：`cosyvoice-v3.5-flash/plus` 不支持系统音色，只能声音复刻/设计；
+  系统音色默认改 `cosyvoice-v3-flash`，v3.5 留作复刻升级。
+- 实现：`app/tts_bailian.py`（dashscope SDK SpeechSynthesizer，北京地域
+  WebSocket），接口同 FakeTTS；按句缓存、预算闸硬上限（首测 1 元）、
+  累计估算记账 `output/tts-usage.json`（不入库）。估算按汉字=2 字符、
+  0.8 元/万字符保守计，实际以账单为准。
+- 选定音色：`longxiaoxia_v3`（龙小夏·沉稳权威女声），清晰沉稳不抢戏，
+  适合数学讲课；试听三段留档 `output/voice-audition/`。
+- 密钥从环境变量 `BAILIAN_API_KEY`/`DASHSCOPE_API_KEY` 读取，不落盘。

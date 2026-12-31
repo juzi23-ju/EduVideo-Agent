@@ -44,10 +44,16 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m pytest tests -q
 模块：`app/storyboard.py` 分镜校验、`app/render_html.py` HTML+KaTeX 逐帧截图
 （KaTeX 本地 vendored 于 `assets/katex/`，不用 CDN，坏公式渲染前拦截）、
 `app/render_manim.py`+`app/manim_scenes.py` Manim 图形（中文 Text，不用 MathTex）、
-`app/tts_fake.py` FakeTTS、`app/subtitles.py` 字幕时间轴、`app/compose.py` FFmpeg 合成。
+`app/tts_fake.py` FakeTTS、`app/tts_bailian.py` 百炼真声、`app/subtitles.py` 字幕时间轴、`app/compose.py` FFmpeg 合成。
 
-当前边界：配音是**静音占位**（按句估算时长生成静音轨，接口与百炼
-TtsProvider 一致，预算闸保持 0，未调用任何收费 API）；接真 TTS 时换
-provider 实现即可，字幕时间轴改用 ffprobe 实测时长。分镜格式见
-`examples/quadratic/storyboard.json` 与 `docs/rendering-design.md`。
+默认配音是**静音占位**（零成本）；真声版用百炼 CosyVoice
+`cosyvoice-v3-flash` 系统音色 `longxiaoxia_v3`（龙小夏），硬预算闸
+累计上限默认 1 元、按句缓存、字幕按 ffprobe 实测时长对齐：
+
+```powershell
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json --tts bailian --out output\demo-quadratic-voiced.mp4
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe scripts\audition_voices.py  # 三音色试听留档
+```
+
+分镜格式见 `examples/quadratic/storyboard.json` 与 `docs/rendering-design.md`。
 

@@ -2,7 +2,8 @@
 
 Usage (after . scripts/env.ps1):
   .venv\\Scripts\\python.exe -m app.cli examples/quadratic/storyboard.json
-Zero cost: FakeTTS silent narration, budget gate stays 0.
+Default zero cost: FakeTTS silent narration. --tts bailian uses real
+CosyVoice voice under a hard cumulative budget cap (default 1 CNY).
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from .render_html import HtmlRenderer
 from .render_manim import render_manim_scene
 from .storyboard import load_storyboard
 from .subtitles import build_srt
+from .tts_bailian import DEFAULT_VOICE, BailianTtsProvider
 from .tts_fake import FakeTtsProvider, estimate_duration
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("storyboard")
     parser.add_argument("--out", default=str(ROOT / "output" / "demo-quadratic.mp4"))
     parser.add_argument("--work", default=None)
+    parser.add_argument("--tts", choices=["fake", "bailian"], default="fake")
+    parser.add_argument("--voice", default=DEFAULT_VOICE)
+    parser.add_argument("--budget", type=float, default=1.0,
+                        help="cumulative TTS budget cap in CNY (bailian)")
     args = parser.parse_args(argv)
     started = time.time()
 
@@ -38,14 +44,21 @@ def main(argv: list[str] | None = None) -> int:
     log = work / "pipeline.log"
     log.write_text("", encoding="utf-8")
 
-    # Narration plan: per-sentence FakeTTS audio + durations.
-    tts = FakeTtsProvider(work / "tts-cache")
+    # Narration plan: per-sentence TTS audio + ffprobe-measured durations.
+    if args.tts == "bailian":
+        tts = BailianTtsProvider(
+            ROOT / "output" / "tts-cache", budget_cny=args.budget,
+            ledger_path=ROOT / "output" / "tts-usage.json")
+        voice = args.voice
+    else:
+        tts = FakeTtsProvider(work / "tts-cache")
+        voice = "fake"
     plan = []  # (scene, [(step, duration, audio_path)])
     subtitle_entries: list[tuple[str, float]] = []
     for scene in board.scenes:
         rows = []
         for step in scene.steps:
-            audio = Path(tts.synthesize_sentence(step.say, voice="fake"))
+            audio = Path(tts.synthesize_sentence(step.say, voice=voice))
             duration = compose_mod.probe_duration(audio)
             rows.append((step, duration, audio))
             subtitle_entries.append((step.say, duration))
@@ -92,7 +105,10 @@ def main(argv: list[str] | None = None) -> int:
     audio_files = [audio for _, rows in plan for _, _, audio in rows]
     compose_mod.compose(segments, audio_files, srt, out, work, log)
     duration = compose_mod.probe_duration(out)
-    report = {"output": str(out), "duration_seconds": round(duration, 2),
+    report = {"output": str(out), "tts": args.tts, "voice": voice,
+              "tts_estimated_cny": (round(tts.total_estimated_cny(), 4)
+                                    if args.tts == "bailian" else 0),
+              "duration_seconds": round(duration, 2),
               "planned_seconds": round(total, 2), "scenes": len(board.scenes),
               "frame_hashes": frame_hashes, "elapsed_seconds": round(time.time() - started, 1)}
     (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
