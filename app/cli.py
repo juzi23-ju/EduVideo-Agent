@@ -2,8 +2,12 @@
 
 Usage (after . scripts/env.ps1):
   .venv\\Scripts\\python.exe -m app.cli examples/quadratic/storyboard.json
+  .venv\\Scripts\\python.exe -m app.cli --topic "等比数列求和公式推导" --slug auto-geometric-series
 Default zero cost: FakeTTS silent narration. --tts bailian uses real
 CosyVoice voice under a hard cumulative budget cap (default 1 CNY).
+--topic generates the storyboard with a Bailian LLM (scriptgen, same
+shared budget ledger) and defaults to real-voice TTS; --generate-only
+stops after writing the storyboard JSON.
 """
 from __future__ import annotations
 
@@ -27,16 +31,56 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="EduVideo storyboard -> mp4")
-    parser.add_argument("storyboard")
+    parser.add_argument("storyboard", nargs="?", default=None)
+    parser.add_argument("--topic", default=None,
+                        help="knowledge topic: LLM-generate storyboard, then render")
+    parser.add_argument("--subject", default=None)
+    parser.add_argument("--duration", type=int, default=80,
+                        help="target seconds for generated storyboard")
+    parser.add_argument("--slug", default=None,
+                        help="generated storyboard dir name under examples/")
+    parser.add_argument("--generate-only", action="store_true",
+                        help="with --topic: only write storyboard JSON")
+    parser.add_argument("--llm-model", default=None)
     parser.add_argument("--out", default=None,
                         help="default: output/demo-<storyboard dir>.mp4")
     parser.add_argument("--work", default=None)
-    parser.add_argument("--tts", choices=["fake", "bailian"], default="fake")
+    parser.add_argument("--tts", choices=["fake", "bailian"], default=None)
     parser.add_argument("--voice", default=DEFAULT_VOICE)
     parser.add_argument("--budget", type=float, default=1.0,
                         help="cumulative TTS budget cap in CNY (bailian)")
     args = parser.parse_args(argv)
     started = time.time()
+    if bool(args.storyboard) == bool(args.topic):
+        parser.error("give exactly one of storyboard path or --topic")
+    if args.tts is None:
+        args.tts = "bailian" if args.topic else "fake"
+
+    scriptgen_info = None
+    if args.topic:
+        import hashlib as _hl
+        from .scriptgen import DEFAULT_LLM_MODEL, ScriptGenerator
+        slug = args.slug or ("auto-" + _hl.sha256(
+            args.topic.encode("utf-8")).hexdigest()[:8])
+        gen = ScriptGenerator(
+            ROOT / "output" / "generated" / "cache",
+            budget_cny=args.budget,
+            model=args.llm_model or DEFAULT_LLM_MODEL,
+            ledger_path=ROOT / "output" / "tts-usage.json")
+        raw, scriptgen_info = gen.generate(
+            args.topic, subject=args.subject,
+            duration_seconds=args.duration)
+        sb_dir = ROOT / "examples" / slug
+        sb_dir.mkdir(parents=True, exist_ok=True)
+        sb_path = sb_dir / "storyboard.json"
+        sb_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
+                           encoding="utf-8")
+        print(f"scriptgen ok: topic={args.topic!r} model={scriptgen_info['model']} "
+              f"cached={scriptgen_info['cached']} retries={scriptgen_info['retries']} "
+              f"estimated_cny={scriptgen_info['estimated_cny']} -> {sb_path}")
+        args.storyboard = str(sb_path)
+        if args.generate_only:
+            return 0
 
     board = load_storyboard(args.storyboard)
     out = Path(args.out) if args.out else (
@@ -112,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                                     if args.tts == "bailian" else 0),
               "duration_seconds": round(duration, 2),
               "planned_seconds": round(total, 2), "scenes": len(board.scenes),
+              "scriptgen": scriptgen_info,
               "frame_hashes": frame_hashes, "elapsed_seconds": round(time.time() - started, 1)}
     (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                       encoding="utf-8")

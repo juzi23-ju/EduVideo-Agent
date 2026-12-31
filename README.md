@@ -66,3 +66,26 @@ Manim `vt_graph` 模板：
 ```powershell
 D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\physics-vt\storyboard.json --tts bailian --out output\demo-physics-vt-voiced.mp4
 ```
+
+## 脚本生成：知识点 → 自动分镜 → 成片（2026-12-31）
+
+给一个知识点主题，百炼 LLM（默认 `qwen-flash`，OpenAI 兼容接口）按真实
+模板约束生成 storyboard JSON，过分镜校验 + KaTeX 公式校验（不合格把错误
+回喂重试，最多 2 次），然后走同一条流水线出真声成片：
+
+```powershell
+. D:\Projects\EduVideoAgent\scripts\env.ps1
+# 全自动：生成分镜（存 examples\auto-geometric-series\）并渲染真声成片
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --topic "等比数列求和公式推导" --slug auto-geometric-series --out output\demo-auto-geometric-series-voiced.mp4
+# 只生成分镜不渲染：加 --generate-only；可选 --subject 学科、--duration 目标秒数、--llm-model
+```
+
+- Manim 模板只有 parabola / vt_graph，主题不匹配时模型只能用 HTML 模板，
+  prompt 明令禁止编造模板名，校验器兜底拦截。
+- 费用与 TTS 共用累计 1 元硬上限账本 `output/tts-usage.json`；LLM 按
+  token 保守估算（输入 0.3 元/百万、输出 3 元/百万，约公示价 2 倍，
+  实际以账单为准），超限调用前拒绝。生成结果按主题哈希缓存，
+  重复主题不重复调用。Key 只读环境变量 `BAILIAN_API_KEY`。
+- 质量边界：公式正确性靠 prompt 约束 + 人工抽查，校验器只保证格式与
+  KaTeX 可渲染，不保证数学无误；生成时长可能短于目标（首例目标 80 秒
+  实际 52.5 秒）。

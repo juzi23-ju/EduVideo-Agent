@@ -1,0 +1,69 @@
+{
+  "title": "等比数列求和公式推导",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "scenes": [
+    {
+      "scene_id": "s01",
+      "route": "html",
+      "template": "title",
+      "title": "等比数列求和公式",
+      "subtitle": "从头开始一步步推导出来",
+      "kicker": "数学推导",
+      "steps": [
+        {
+          "say": "大家好，今天我们来推导等比数列的求和公式。"
+        },
+        {
+          "say": "不用死记硬背，只要理解这一步一步的推导过程，就能真正掌握它。"
+        }
+      ]
+    },
+    {
+      "scene_id": "s02",
+      "route": "html",
+      "template": "formula_steps",
+      "title": "设等比数列",
+      "steps": [
+        {
+          "latex": "a_1, a_1 q, a_1 q^2, \\dots, a_1 q^{n-1}",
+          "say": "我们先写出一个首项为 a 一，公比为 q 的等比数列。"
+        },
+        {
+          "latex": "S_n = a_1 + a_1 q + a_1 q^2 + \\cdots + a_1 q^{n-1}",
+          "say": "把前 n 项加起来，就是这个数列的和，我们用 S n 来表示。"
+        },
+        {
+          "latex": "q S_n = a_1 q + a_1 q^2 + \\cdots + a_1 q^{n-1} + a_1 q^n",
+          "say": "接下来，我们把整个和乘以公比 q，得到 q 乘以 S n。"
+        },
+        {
+          "latex": "S_n - q S_n = a_1 - a_1 q^n",
+          "say": "然后我们用原式减去这个新式子，中间很多项会互相抵消。"
+        },
+        {
+          "latex": "S_n (1 - q) = a_1 (1 - q^n)",
+          "say": "左边提取公因式，右边也整理一下，就得到了这个关键等式。"
+        },
+        {
+          "latex": "S_n = \\frac{a_1 (1 - q^n)}{1 - q} \\quad (q \\ne 1)",
+          "say": "最后，两边同时除以 1 减 q，就得到了求和公式，注意 q 不能等于一。"
+        }
+      ]
+    },
+    {
+      "scene_id": "s03",
+      "route": "html",
+      "template": "conclusion",
+      "title": "特殊情况处理",
+      "steps": [
+        {
+          "latex": "S_n = n a_1 \\quad (q = 1)",
+          "text": "当公比 q 等于一的时候，每一项都相等，和就是 n 乘以 a 一。",
+          "say": "特别要注意，如果公比是 1，那数列就是常数列，求和就简单了，直接 n 乘 a 一就行。"
+        }
+      ]
+    }
+  ]
+}

@@ -231,3 +231,19 @@ SenseVoiceSmall 约 234M 参数、CPU 可实时，TTS 本地 Piper 中文模型�
 - 选定音色：`longxiaoxia_v3`（龙小夏·沉稳权威女声），清晰沉稳不抢戏，
   适合数学讲课；试听三段留档 `output/voice-audition/`。
 - 密钥从环境变量 `BAILIAN_API_KEY`/`DASHSCOPE_API_KEY` 读取，不落盘。
+
+## 脚本生成（LLM，2026-12-31 已实现）
+
+- 接口：百炼 OpenAI 兼容 `https://dashscope.aliyuncs.com/compatible-mode/v1`，
+  httpx 直连无新 SDK；默认模型 `qwen-flash`（便宜档），`--llm-model` 可换。
+- Prompt 喂真实约束：分镜 schema、HTML 模板 title/formula_steps/conclusion、
+  Manim 仅 parabola/vt_graph（不匹配只用 HTML、禁止编造）、latex 无 $ 定界符、
+  say 可朗读文本、70-90 秒目标，附精简 few-shot 分镜。
+- 生成后过 storyboard 校验器 + KaTeX 公式校验，错误回喂重试 ≤2 次，
+  仍失败保留原始输出在 `output/generated/cache/*.failed.txt`。
+- 预算与 TTS 共用 `output/tts-usage.json` 累计 1 元硬上限（条目带 kind 区分，
+  旧 TTS 条目兼容计数）；LLM 估算口径输入 0.3 元/百万 token、输出 3 元/百万
+  （保守约 2 倍公示价，实际以账单为准），超限调用前拒绝；主题哈希缓存。
+- 首例「等比数列求和公式推导」：0 重试一次过，推导数学正确（含 q≠1 与
+  q=1 特殊情况），LLM 估算 0.0022 元；成片 52.5 秒，短于 80 秒目标，
+  时长控制是已知短板。
