@@ -28,3 +28,26 @@ D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --hos
 - CLIP/VLM/ASR/TTS 已定走百炼在线平替（见 docs/model-services-design.md），本地不装；
   收费调用默认关闭（预算 0），启用前 tony 定上限
 - 其余 P1（Remotion/视频大模型）未安装，公式走 KaTeX 见渲染设计，启用前先汇报下载量与费用
+
+## 最小演示流水线（2026-12-31 第一阶段）
+
+零成本端到端：分镜 JSON → KaTeX 公式页 / Manim 图形 → FakeTTS 静音占位配音
+→ 字幕烧录 → MP4。样例为一元二次方程求根公式推导（16:9，约 85 秒）。
+
+```powershell
+. D:\Projects\EduVideoAgent\scripts\env.ps1
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json
+# 产出 output\demo-quadratic.mp4，工作文件在 output\work\demo-quadratic\
+D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m pytest tests -q
+```
+
+模块：`app/storyboard.py` 分镜校验、`app/render_html.py` HTML+KaTeX 逐帧截图
+（KaTeX 本地 vendored 于 `assets/katex/`，不用 CDN，坏公式渲染前拦截）、
+`app/render_manim.py`+`app/manim_scenes.py` Manim 图形（中文 Text，不用 MathTex）、
+`app/tts_fake.py` FakeTTS、`app/subtitles.py` 字幕时间轴、`app/compose.py` FFmpeg 合成。
+
+当前边界：配音是**静音占位**（按句估算时长生成静音轨，接口与百炼
+TtsProvider 一致，预算闸保持 0，未调用任何收费 API）；接真 TTS 时换
+provider 实现即可，字幕时间轴改用 ffprobe 实测时长。分镜格式见
+`examples/quadratic/storyboard.json` 与 `docs/rendering-design.md`。
+

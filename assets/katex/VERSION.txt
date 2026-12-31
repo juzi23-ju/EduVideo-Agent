@@ -1,0 +1,6 @@
+﻿KaTeX 0.16.11 (MIT)
+Source: https://registry.npmjs.org/katex/-/katex-0.16.11.tgz
+Tarball bytes: 1475583
+Tarball SHA256: 8C5494C5F7D8E8BF73FF3FE64D4BD09A340E4878B7EEC9BBD9EF8D8F3E24193F
+Vendored: dist/katex.min.js, dist/katex.min.css, dist/fonts/*.woff2
+Downloaded: 2026-12-31 via local proxy, no CDN at runtime.

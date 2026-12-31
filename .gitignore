@@ -19,3 +19,7 @@ models/
 *.gguf
 smoke/*.db
 .eduvideo-bootstrap-done
+
+output/
+*.srt
+

@@ -1,0 +1,105 @@
+"""One-command pipeline: storyboard JSON -> demo mp4.
+
+Usage (after . scripts/env.ps1):
+  .venv\\Scripts\\python.exe -m app.cli examples/quadratic/storyboard.json
+Zero cost: FakeTTS silent narration, budget gate stays 0.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import time
+from pathlib import Path
+
+from . import compose as compose_mod
+from .render_html import HtmlRenderer
+from .render_manim import render_manim_scene
+from .storyboard import load_storyboard
+from .subtitles import build_srt
+from .tts_fake import FakeTtsProvider, estimate_duration
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="EduVideo storyboard -> mp4")
+    parser.add_argument("storyboard")
+    parser.add_argument("--out", default=str(ROOT / "output" / "demo-quadratic.mp4"))
+    parser.add_argument("--work", default=None)
+    args = parser.parse_args(argv)
+    started = time.time()
+
+    board = load_storyboard(args.storyboard)
+    out = Path(args.out)
+    work = Path(args.work) if args.work else ROOT / "output" / "work" / out.stem
+    work.mkdir(parents=True, exist_ok=True)
+    log = work / "pipeline.log"
+    log.write_text("", encoding="utf-8")
+
+    # Narration plan: per-sentence FakeTTS audio + durations.
+    tts = FakeTtsProvider(work / "tts-cache")
+    plan = []  # (scene, [(step, duration, audio_path)])
+    subtitle_entries: list[tuple[str, float]] = []
+    for scene in board.scenes:
+        rows = []
+        for step in scene.steps:
+            audio = Path(tts.synthesize_sentence(step.say, voice="fake"))
+            duration = compose_mod.probe_duration(audio)
+            rows.append((step, duration, audio))
+            subtitle_entries.append((step.say, duration))
+        plan.append((scene, rows))
+    total = sum(d for _, rows in plan for _, d, _ in rows)
+    print(f"storyboard ok: {len(board.scenes)} scenes, planned duration {total:.1f}s")
+
+    # Validate all LaTeX before rendering anything.
+    all_latex = [s.latex for scene in board.scenes for s in scene.steps if s.latex]
+    segments: list[Path] = []
+    seg_dir = work / "segments"
+    seg_dir.mkdir(exist_ok=True)
+    frame_hashes: dict[str, str] = {}
+    with HtmlRenderer(board.width, board.height) as renderer:
+        renderer.validate(all_latex)
+        print(f"KaTeX validation ok: {len(all_latex)} formulas")
+        for scene, rows in plan:
+            scene_duration = sum(d for _, d, _ in rows)
+            if scene.route == "html":
+                frames = renderer.render_scene_frames(scene, work / "frames" / scene.scene_id)
+                for frame in frames:
+                    frame_hashes[frame.name + "@" + scene.scene_id] = hashlib.sha256(
+                        frame.read_bytes()).hexdigest()
+                if scene.template == "title":
+                    segments.append(compose_mod.image_segment(
+                        frames[0], scene_duration,
+                        seg_dir / f"{scene.scene_id}.mp4", board.fps, log))
+                else:
+                    for i, ((step, duration, _), frame) in enumerate(zip(rows, frames)):
+                        segments.append(compose_mod.image_segment(
+                            frame, duration,
+                            seg_dir / f"{scene.scene_id}_{i:02d}.mp4", board.fps, log))
+            else:
+                video = render_manim_scene(scene, scene_duration, work / "manim",
+                                           board.width, board.height, board.fps)
+                segments.append(compose_mod.video_segment(
+                    video, scene_duration, seg_dir / f"{scene.scene_id}.mp4",
+                    board.width, board.height, board.fps, log))
+            print(f"scene {scene.scene_id} ({scene.route}/{scene.template}) "
+                  f"{scene_duration:.1f}s rendered")
+
+    srt = work / "subtitles.srt"
+    srt.write_text(build_srt(subtitle_entries), encoding="utf-8")
+    audio_files = [audio for _, rows in plan for _, _, audio in rows]
+    compose_mod.compose(segments, audio_files, srt, out, work, log)
+    duration = compose_mod.probe_duration(out)
+    report = {"output": str(out), "duration_seconds": round(duration, 2),
+              "planned_seconds": round(total, 2), "scenes": len(board.scenes),
+              "frame_hashes": frame_hashes, "elapsed_seconds": round(time.time() - started, 1)}
+    (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
+                                      encoding="utf-8")
+    print(f"done: {out} duration={duration:.2f}s elapsed={report['elapsed_seconds']}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

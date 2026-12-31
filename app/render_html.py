@@ -1,0 +1,169 @@
+"""HTML+KaTeX renderer (docs/rendering-design.md route B).
+
+Deterministic frames: fixed 1920x1080 canvas, deviceScaleFactor=1,
+no wall-clock animation; one frame per narration step (static pages
+are a single frame + duration handed to FFmpeg).
+KaTeX is vendored locally in assets/katex/ -- no CDN, works offline.
+LaTeX is pre-validated with throwOnError; bad formulas abort the run
+instead of being screenshotted into the video.
+"""
+from __future__ import annotations
+
+import html as html_lib
+import json
+from pathlib import Path
+
+from .storyboard import Scene
+
+ROOT = Path(__file__).resolve().parents[1]
+KATEX_DIR = ROOT / "assets" / "katex"
+
+
+class LatexError(ValueError):
+    pass
+
+
+class OverflowError_(ValueError):
+    pass
+
+
+_CSS = """
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:1920px; height:1080px; overflow:hidden; }
+body { background:#0f1b2d; color:#f2f5f9; font-family:"Microsoft YaHei","Noto Sans SC",sans-serif; }
+.wrap { width:1920px; height:1080px; padding:46px 130px 190px; display:flex; flex-direction:column; }
+.kicker { color:#f5b942; font-size:30px; letter-spacing:6px; margin-bottom:26px; }
+h1 { font-size:54px; font-weight:700; line-height:1.25; }
+.title-page { justify-content:center; align-items:center; text-align:center; }
+.title-page h1 { font-size:96px; }
+.title-page .subtitle { margin-top:44px; font-size:42px; color:#b9c7d9; }
+.title-page .rule { width:220px; height:8px; background:#f5b942; border-radius:4px; margin-top:56px; }
+.steps { margin-top:34px; display:flex; flex-direction:column; gap:15px; }
+.step { display:flex; align-items:center; gap:30px; padding:13px 34px; border-radius:18px;
+        background:rgba(255,255,255,0.045); border:2px solid transparent; }
+.step .no { flex:0 0 50px; height:50px; border-radius:50%; background:#233650; color:#b9c7d9;
+            font-size:30px; display:flex; align-items:center; justify-content:center; }
+.step .formula { font-size:43px; line-height:1.3; white-space:nowrap; }
+.step.current { background:rgba(245,185,66,0.14); border-color:#f5b942; }
+.step.current .no { background:#f5b942; color:#0f1b2d; font-weight:700; }
+.step.future { opacity:0.16; }
+.step.small .formula { font-size:36px; }
+.note { margin-top:48px; font-size:38px; color:#b9c7d9; line-height:1.6; }
+.conclusion .big { margin-top:70px; text-align:center; font-size:76px; padding:56px 40px;
+                   background:rgba(245,185,66,0.12); border:2px solid #f5b942; border-radius:22px; }
+"""
+
+
+def _page(body: str) -> str:
+    katex_css = (KATEX_DIR / "katex.min.css").as_uri()
+    katex_js = (KATEX_DIR / "katex.min.js").as_uri()
+    return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="{katex_css}"><style>{_CSS}</style></head>
+<body>{body}<script src="{katex_js}"></script>
+<script>
+window.renderFormulas = function() {{
+  document.querySelectorAll('[data-latex]').forEach(function(el) {{
+    katex.render(el.getAttribute('data-latex'), el, {{throwOnError:true, displayMode:false}});
+  }});
+  return true;
+}};
+window.validateLatex = function(list) {{
+  var errors = [];
+  list.forEach(function(tex, i) {{
+    try {{ katex.renderToString(tex, {{throwOnError:true}}); }}
+    catch (e) {{ errors.push(i + ': ' + e.message); }}
+  }});
+  return errors;
+}};
+</script></body></html>"""
+
+
+def _scene_body(scene: Scene, current: int) -> str:
+    title = html_lib.escape(scene.title)
+    if scene.template == "title":
+        sub = html_lib.escape(scene.subtitle or "")
+        return (f'<div class="wrap title-page"><div class="kicker">EDUVIDEO · 数学推导</div>'
+                f'<h1>{title}</h1><div class="subtitle">{sub}</div><div class="rule"></div></div>')
+    if scene.template == "conclusion":
+        step = scene.steps[current]
+        note = html_lib.escape(step.text or "")
+        return (f'<div class="wrap conclusion"><div class="kicker">结论</div><h1>{title}</h1>'
+                f'<div class="big" data-latex="{html_lib.escape(step.latex or "", quote=True)}"></div>'
+                f'<div class="note">{note}</div></div>')
+    # formula_steps: all steps visible, current highlighted, future faded
+    rows = []
+    for i, step in enumerate(scene.steps):
+        cls = "step current" if i == current else ("step future" if i > current else "step")
+        rows.append(
+            f'<div class="{cls}"><div class="no">{i + 1}</div>'
+            f'<div class="formula" data-latex="{html_lib.escape(step.latex or "", quote=True)}"></div></div>')
+    return (f'<div class="wrap"><div class="kicker">推导</div><h1>{title}</h1>'
+            f'<div class="steps">{"".join(rows)}</div></div>')
+
+
+class HtmlRenderer:
+    def __init__(self, width: int = 1920, height: int = 1080):
+        if not (KATEX_DIR / "katex.min.js").exists():
+            raise FileNotFoundError(f"KaTeX not vendored at {KATEX_DIR}")
+        self.width, self.height = width, height
+        self._pw = None
+        self._browser = None
+        self._page = None
+
+    def __enter__(self):
+        from playwright.sync_api import sync_playwright
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch()
+        self._page = self._browser.new_page(
+            viewport={"width": self.width, "height": self.height}, device_scale_factor=1)
+        return self
+
+    def __exit__(self, *exc):
+        if self._browser:
+            self._browser.close()
+        if self._pw:
+            self._pw.stop()
+
+    def _load(self, body: str) -> None:
+        # file:// page so the vendored KaTeX script/fonts can load
+        # (set_content's about:blank origin blocks file:// subresources).
+        tmp = ROOT / ".tmp" / "render"
+        tmp.mkdir(parents=True, exist_ok=True)
+        page_file = tmp / "page.html"
+        page_file.write_text(_page(body), encoding="utf-8")
+        self._page.goto(page_file.as_uri(), wait_until="load")
+
+    def validate(self, latex_list: list[str]) -> None:
+        """Pre-render KaTeX check; raises LatexError listing bad formulas."""
+        self._load("<div></div>")
+        errors = self._page.evaluate("list => window.validateLatex(list)", latex_list)
+        if errors:
+            raise LatexError("KaTeX validation failed: " + "; ".join(errors))
+
+    def render_scene_frames(self, scene: Scene, out_dir: Path) -> list[Path]:
+        """One PNG per step (title page: single frame repeated by caller durations)."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        frames: list[Path] = []
+        indices = [0] if scene.template == "title" else list(range(len(scene.steps)))
+        for idx in indices:
+            self._load(_scene_body(scene, idx))
+            self._page.evaluate("async () => { await document.fonts.ready; window.renderFormulas(); }")
+            self._shrink_to_fit(scene)
+            frame = out_dir / f"frame_{idx:06d}.png"
+            self._page.screenshot(path=str(frame))
+            frames.append(frame)
+        return frames
+
+    def _shrink_to_fit(self, scene: Scene) -> None:
+        """Overflow check: shrink formula font one step, else raise."""
+        overflow = self._page.evaluate(
+            """() => Array.from(document.querySelectorAll('.formula,.big'))
+                 .some(el => el.scrollWidth > el.clientWidth + 4)""")
+        if overflow:
+            self._page.evaluate(
+                "document.querySelectorAll('.step').forEach(el => el.classList.add('small'))")
+            overflow = self._page.evaluate(
+                """() => Array.from(document.querySelectorAll('.formula,.big'))
+                     .some(el => el.scrollWidth > el.clientWidth + 4)""")
+            if overflow:
+                raise OverflowError_(f"scene {scene.scene_id}: formula overflows canvas")
