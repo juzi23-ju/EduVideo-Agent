@@ -21,9 +21,11 @@ import time
 from pathlib import Path
 from typing import Protocol
 
+from .knowledge import tag_matches
 from .budget import BudgetExceeded, BudgetLedger  # noqa: F401  (re-export)
 
 BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
 DEFAULT_EMBEDDING_MODEL = "qwen3.7-text-embedding-flash"
 # Conservative estimate: design doc text ~0.7 CNY/M tokens; bill at 2x
 # and assume up to 2 tokens per character. Actual per bill.
@@ -142,13 +144,13 @@ class BailianEmbeddingProvider:
                 missing_texts.append(text)
         if missing_texts:
             cost = estimate_embedding_cost_cny(missing_texts)
-            self.ledger.check(cost, "embedding")
+            ticket = self.ledger.reserve(cost, "embedding", requires_key=self._embed_fn is None)
             vectors, usage = self._call_api(missing_texts)
             if len(vectors) != len(missing_texts):
                 raise MaterialError(
                     f"embedding count mismatch: {len(vectors)} vs "
                     f"{len(missing_texts)}")
-            self.ledger.record("embedding", self.model, cost,
+            self.ledger.record(ticket, "embedding", self.model, cost,
                                texts=len(missing_texts), usage=usage)
             for i, text, vec in zip(missing_idx, missing_texts, vectors):
                 self._cache_path(text).write_text(
@@ -244,15 +246,58 @@ class MaterialLibrary:
             raise MaterialError("search query required")
         if top_k < 1:
             raise MaterialError("top_k must be >= 1")
-        qvec = self.provider.embed_texts([query])[0]
+        model = getattr(self.provider, "model", None)
+        if not model or model == "unknown":
+            return []
+        sql = "SELECT * FROM materials WHERE model=?"
+        args = [model]
         if kind:
-            rows = self._conn.execute(
-                "SELECT * FROM materials WHERE kind = ?",
-                (kind,)).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT * FROM materials").fetchall()
-        scored = [(cosine(qvec, json.loads(r["embedding"])), r)
-                  for r in rows]
+            sql += " AND kind=?"
+            args.append(kind)
+        rows = self._conn.execute(sql, args).fetchall()
+        if not rows:
+            return []
+        qvec = self.provider.embed_texts([query])[0]
+        scored = []
+        for row in rows:
+            vector = json.loads(row["embedding"])
+            if isinstance(vector, list) and len(vector) == len(qvec) and vector:
+                scored.append((cosine(qvec, vector), row))
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [self._row_dict(r, score) for score, r in scored[:top_k]]
+
+
+def match_background(images, title: str):
+    """Conservative offline matching on registered tags or descriptions."""
+    title = title.strip().casefold()
+    ranked = []
+    for image in images:
+        path = Path(image["path"])
+        if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+            continue
+        terms = [image["description"], *image["tags"]]
+        matches = [t.strip().casefold() for t in terms if isinstance(t, str)
+                   and tag_matches(t, title)]
+        if matches and path.is_file() and 0 < path.stat().st_size <= 8 * 1024**2:
+            ranked.append((max(map(len, matches)), image["id"], image))
+    return max(ranked)[2] if ranked else None
+
+
+def semantic_background(library, query, threshold=0.65):
+    """Rank only available local images embedded by the current model."""
+    candidates = []
+    for row in library._conn.execute("SELECT * FROM materials WHERE kind=? AND model=?",
+                                     ("image", library.provider.model)):
+        item = library._row_dict(row)
+        path = Path(item["path"])
+        if (path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+                and path.is_file() and 0 < path.stat().st_size <= 8 * 1024**2):
+            candidates.append((item, json.loads(row["embedding"])))
+    if not candidates:
+        return None
+    vector = library.provider.embed_texts([query])[0]
+    scores = [(cosine(vector, v), item) for item, v in candidates if len(v)==len(vector)]
+    if not scores:
+        return None
+    score, best = max(scores, key=lambda pair: pair[0])
+    return dict(best, score=round(score, 4)) if score >= threshold else None
