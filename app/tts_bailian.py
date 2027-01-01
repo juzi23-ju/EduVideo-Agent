@@ -7,7 +7,7 @@ with ffprobe. Default model cosyvoice-v3-flash supports system voices
 voices (voice cloning/design only) and are kept as escalation options.
 
 Hard budget gate: cumulative estimated cost (ledger JSON under output/,
-not committed) must stay within budget_cny (tony approved 1 CNY for the
+not committed) must stay within budget_cny (configured limit: 1 CNY for the
 first test). Estimate: billing chars (CJK/non-ASCII = 2, else 1) at a
 conservative 0.8 CNY per 10k billing chars; actual billing per console.
 Per-sentence cache keyed by sha256(model|voice|text); cache hits are
@@ -32,8 +32,7 @@ PRICE_CNY_PER_10K_CHARS = 0.8  # conservative estimate; actual per bill
 WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"  # Beijing
 
 
-class BudgetExceeded(RuntimeError):
-    pass
+from .budget import BudgetExceeded, BudgetLedger
 
 
 class TtsError(RuntimeError):
@@ -62,32 +61,13 @@ class BailianTtsProvider:
         self._synthesize_fn = synthesize_fn  # injectable for tests
 
     # -- ledger ------------------------------------------------------
-    def _load_ledger(self) -> dict:
-        if self.ledger_path.exists():
-            return json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        return {"budget_cny": self.budget_cny, "total_estimated_cny": 0.0,
-                "entries": []}
+    @property
+    def ledger(self):
+        return BudgetLedger(self.ledger_path, self.budget_cny)
 
     def total_estimated_cny(self) -> float:
-        return float(self._load_ledger().get("total_estimated_cny", 0.0))
+        return self.ledger.total_estimated_cny()
 
-    def _record(self, text: str, voice: str, cost: float) -> None:
-        ledger = self._load_ledger()
-        ledger["budget_cny"] = self.budget_cny
-        ledger["entries"].append({
-            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "model": self.model, "voice": voice,
-            "billing_chars": billing_chars(text),
-            "estimated_cny": round(cost, 6),
-            "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
-        })
-        ledger["total_estimated_cny"] = round(
-            sum(e["estimated_cny"] for e in ledger["entries"]), 6)
-        self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        self.ledger_path.write_text(
-            json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # -- synthesis ---------------------------------------------------
     def _cache_path(self, text: str, voice: str) -> Path:
         key = hashlib.sha256(
             f"{self.model}|{voice}|{text}".encode("utf-8")).hexdigest()[:24]
@@ -115,6 +95,14 @@ class BailianTtsProvider:
                 f"voice={voice}); check voice/model availability")
         return audio
 
+    def cached_audio(self, text: str, voice: str = DEFAULT_VOICE):
+        # Offline playback also accepts old recordings keyed before normalization.
+        for value in dict.fromkeys((normalize_for_speech(text), text)):
+            path = self._cache_path(value, voice)
+            if path.is_file() and path.stat().st_size > 0:
+                return path
+        return None
+
     def synthesize_sentence(self, text: str, voice: str = DEFAULT_VOICE) -> str:
         # Speak normalized text (digits/symbols -> Chinese reading);
         # subtitles keep the original say text (handled by caller).
@@ -123,13 +111,13 @@ class BailianTtsProvider:
         if out.exists() and out.stat().st_size > 0:
             return str(out)  # cache hit: no API call, no charge
         cost = estimate_cost_cny(text)
-        total = self.total_estimated_cny()
-        if total + cost > self.budget_cny:
-            raise BudgetExceeded(
-                f"TTS budget gate: cumulative estimated {total:.4f} + "
-                f"{cost:.4f} CNY would exceed cap {self.budget_cny:.2f} CNY; "
-                "refusing to call API")
+        ticket = self.ledger.reserve(cost, "tts", requires_key=self._synthesize_fn is None)
         audio = self._call_api(text, voice)
-        out.write_bytes(audio)
-        self._record(text, voice, cost)
+        self.ledger.record(ticket, "tts", self.model, cost, voice=voice,
+                           billing_chars=billing_chars(text),
+                           text_sha256=hashlib.sha256(text.encode()).hexdigest()[:16])
+        import uuid
+        tmp = out.with_suffix("." + uuid.uuid4().hex + ".tmp")
+        tmp.write_bytes(audio)
+        tmp.replace(out)
         return str(out)

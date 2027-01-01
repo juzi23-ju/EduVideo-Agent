@@ -6,8 +6,8 @@ health check -> submit txt2img workflow -> poll history -> download
 the output image into output/materials/ and optionally register it in
 the batch4 material library (description = prompt).
 
-Hard boundaries (tony, 2026-12-31):
-- Real image generation runs only on tony's explicit go-ahead. This
+Hard boundaries (local deployment):
+- Real image generation runs only on the operator's explicit go-ahead. This
   module is implemented and mock-tested; nothing here auto-starts
   ComfyUI or generates images by itself.
 - ensure_running(start=False) is the default: if the service is down
@@ -35,7 +35,7 @@ from typing import Callable
 
 DEFAULT_BASE_URL = os.environ.get("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
 DEFAULT_CHECKPOINT = "sd_xl_turbo_1.0_fp16.safetensors"
-COMFYUI_ROOT = Path(r"D:\AI\ComfyUI\ComfyUI_windows_portable")
+COMFYUI_ROOT = Path(os.environ.get("COMFYUI_ROOT") or r"D:\AI\ComfyUI\ComfyUI_windows_portable")
 DEFAULT_NEGATIVE = "blurry, low quality, distorted text, watermark"
 # SDXL Turbo: few steps, cfg ~1.
 DEFAULT_STEPS = 4
@@ -50,7 +50,7 @@ START_HINT = (
     '"--windows-standalone-build","--listen","127.0.0.1","--port","8188" '
     f'-WorkingDirectory "{COMFYUI_ROOT}"\n'
     "or pass --comfyui-start to let the CLI launch it the same way. "
-    "Real generation needs tony's explicit go-ahead."
+    "Real generation needs the operator's explicit go-ahead."
 )
 
 

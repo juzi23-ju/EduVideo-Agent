@@ -67,7 +67,25 @@ def parse_sentence(raw: dict) -> dict | None:
     end = raw.get("end_time")
     if begin is None or end is None:
         return None  # partial result without final timestamps
-    return {"start_ms": int(begin), "end_ms": int(end), "text": text}
+    row = {"start_ms": int(begin), "end_ms": int(end), "text": text}
+    words = []
+    last = row["start_ms"]
+    if not isinstance(raw.get("words"), list):
+        return row
+    for word in raw["words"]:
+        if not isinstance(word, dict):
+            break
+        a, b = word.get("begin_time"), word.get("end_time")
+        token = word.get("text") or word.get("word")
+        if (type(a) is not int or type(b) is not int or not last <= a < b <= row["end_ms"]
+                or not isinstance(token, str) or not token.strip()):
+            break
+        words.append(dict(start_ms=a, end_ms=b, text=token + str(word.get("punctuation") or "")))
+        last = b
+    else:
+        if words:
+            row["words"] = words
+    return row
 
 
 def parse_sentences(raw_list: list[dict]) -> list[dict]:
@@ -129,7 +147,7 @@ class BailianAsrProvider:
         subprocess.run(
             [_ffmpeg(), "-y", "-i", str(audio_path), "-ac", "1",
              "-ar", str(SAMPLE_RATE), "-f", "s16le", str(pcm)],
-            check=True, capture_output=True)
+            check=True, capture_output=True, timeout=180)
         return pcm
 
     def _recognize_streaming(self, pcm_path: Path) -> list[dict]:
@@ -181,28 +199,34 @@ class BailianAsrProvider:
             return json.loads(cache.read_text(encoding="utf-8"))
         seconds = self._duration(path)
         cost = estimate_asr_cost_cny(seconds)
-        self.ledger.check(cost, "asr")
         with tempfile.TemporaryDirectory() as tmp:
             pcm = self._decode_pcm(path, Path(tmp)) \
                 if self._recognize_fn is None else path
+            ticket = self.ledger.reserve(cost, "asr", requires_key=self._recognize_fn is None)
             raw = self._recognize_streaming(pcm)
-        sentences = parse_sentences(raw)
-        self.ledger.record("asr", self.model, cost,
+        self.ledger.record(ticket, "asr", self.model, cost,
                            audio_seconds=round(seconds, 2),
-                           sentences=len(sentences),
                            audio_sha256=cache.stem[4:20])
+        sentences = parse_sentences(raw)
         cache.write_text(json.dumps(sentences, ensure_ascii=False,
                                     indent=2), encoding="utf-8")
         return sentences
 
-    def transcribe_url(self, file_url: str) -> list[dict]:
+    def transcribe_url(self, file_url: str, *, duration_seconds=None) -> list[dict]:
         """paraformer-v2 file transcription; needs a public URL."""
+        if type(duration_seconds) not in (int, float) or not 0 < duration_seconds <= 1200:
+            raise ValueError("URL 转写需提供已核实的时长，最多 1200 秒")
+        cost = estimate_asr_cost_cny(duration_seconds)
         import dashscope
         from dashscope.audio.asr import Transcription
         dashscope.api_key = self._api_key()
+        ticket = self.ledger.reserve(cost, "asr_url")
         task = Transcription.async_call(model=FILE_ASR_MODEL,
                                         file_urls=[file_url])
         result = Transcription.wait(task=task)
+        if getattr(result, "status_code", None) != 200:
+            raise AsrError("URL 转写未确认成功，请核对预留费用")
+        self.ledger.record(ticket, "asr_url", FILE_ASR_MODEL, cost, audio_seconds=duration_seconds)
         sentences: list[dict] = []
         output = getattr(result, "output", None) or {}
         for item in output.get("results") or []:
