@@ -1,4 +1,4 @@
-﻿"""Manim scenes (route A). Run with .venv-manim python:
+"""Manim scenes (route A). Run with .venv-manim python:
   python -m manim render app/manim_scenes.py ParabolaScene ...
 Config (duration/title/params/width/height) comes from
 EDUVIDEO_SCENE_CONFIG JSON file. Params are validated storyboard
@@ -19,6 +19,47 @@ def _config() -> dict:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     return {}
+
+
+_colors = _config().get("palette", {})
+BACKGROUND = _colors.get("bg", "#0f1b2d")
+MUTED = _colors.get("muted", "#8fa6bf")
+AREA = _colors.get("curve", "#2e86ab")
+HIGHLIGHT = _colors.get("accent", "#f5b942")
+WHITE = _colors.get("ink", WHITE)
+BLUE = _colors.get("curve", BLUE)
+YELLOW = _colors.get("accent", YELLOW)
+
+
+def _tick_step(lo, hi, capacity):
+    raw = (hi-lo)/capacity
+    unit = 10**math.floor(math.log10(raw))
+    return next(m*unit for m in (1, 2, 2.5, 5, 10) if m*unit >= raw)
+
+
+def _legible(label):
+    label.add_background_rectangle(color=BACKGROUND, opacity=.94, buff=.025)
+    label.set_z_index(5)
+    return label
+
+
+def _numbers(axes, xr, yr, size, *, skip_x=(), skip_y=()):
+    labels = []
+    x0, y0 = min(max(0, xr[0]), xr[1]), min(max(0, yr[0]), yr[1])
+    for horizontal, (lo, hi, delta), omit in ((True, xr, skip_x), (False, yr, skip_y)):
+        for i in range(math.ceil(lo/delta), math.floor(hi/delta)+1):
+            value = i*delta
+            if not i or hi-value < delta*.56 or any(abs(value-t) < delta*.55 for t in omit):
+                continue
+            lab = Text(_fmt(value), font="Microsoft YaHei", font_size=size, color=MUTED)
+            anchor = axes.c2p(value, y0) if horizontal else axes.c2p(x0, value)
+            lab.next_to(anchor, DOWN if horizontal else LEFT, buff=.12)
+            labels.append(_legible(lab))
+    if x0 == y0 == 0:
+        zero = Text("0", font="Microsoft YaHei", font_size=size, color=MUTED)
+        zero.next_to(axes.c2p(0,0), DOWN+LEFT, buff=.1)
+        labels.append(_legible(zero))
+    return labels
 
 
 def _fmt(value: float) -> str:
@@ -69,7 +110,7 @@ class ParabolaScene(Scene):
         title_text = cfg.get("title", "抛物线与方程的根")
         layout = _layout(cfg)
         _apply_frame(self, cfg)
-        self.camera.background_color = "#0f1b2d"
+        self.camera.background_color = BACKGROUND
 
         vertex_x = -b / (2 * a)
         vertex_y = a * vertex_x**2 + b * vertex_x + c
@@ -89,27 +130,23 @@ class ParabolaScene(Scene):
         title = Text(title_text, font="Microsoft YaHei",
                      font_size=layout["font"], color=WHITE)
         title.to_edge(UP, buff=0.35).shift(LEFT * layout["title_shift"])
+        xr = [x_lo, x_hi, _tick_step(x_lo, x_hi, 7 if layout["portrait"] else 15)]
+        yr = [y_lo, y_hi, _tick_step(y_lo, y_hi, 8)]
         axes = Axes(
-            x_range=[x_lo, x_hi, 1], y_range=[y_lo, y_hi, 1],
+            x_range=xr, y_range=yr,
             x_length=layout["x_length"], y_length=layout["y_length"],
-            axis_config={"color": "#8fa6bf", "include_tip": True},
+            axis_config={"color": MUTED, "include_tip": True},
             # No automatic axis numbers: they use MathTex (needs LaTeX).
             # Tick labels below are plain Text instead.
             x_axis_config={"include_numbers": False},
             y_axis_config={"include_numbers": False},
          ).shift(DOWN * 0.05)
-        tick_labels = []
-        if show_ticks:
-            for v in range(math.ceil(x_lo), math.floor(x_hi) + 1):
-                lab = Text(str(v), font="Microsoft YaHei", font_size=26, color="#8fa6bf")
-                lab.next_to(axes.c2p(v, 0), DOWN, buff=0.14)
-                tick_labels.append(lab)
-            for v in range(math.ceil(y_lo), math.floor(y_hi) + 1):
-                if v == 0:
-                    continue
-                lab = Text(str(v), font="Microsoft YaHei", font_size=26, color="#8fa6bf")
-                lab.next_to(axes.c2p(0, v), LEFT, buff=0.16)
-                tick_labels.append(lab)
+        tick_labels = _numbers(axes, xr, yr, 17 if layout["portrait"] else 23,
+                               skip_x=roots if show_roots else ()) if show_ticks else []
+        for name, point, direction in (("x", axes.c2p(x_hi, 0), RIGHT),
+                                        ("y", axes.c2p(0, y_hi), UP)):
+            tick_labels.append(Text(name, font="Microsoft YaHei", font_size=25,
+                                    color=MUTED).next_to(point, direction, buff=.1))
         curve = axes.plot(lambda x: a * x * x + b * x + c,
                           x_range=[x_lo + 0.6, x_hi - 0.6], color=BLUE)
         curve.set_stroke(width=7)
@@ -137,13 +174,13 @@ class ParabolaScene(Scene):
                 lab = Text(f"x = {_fmt(r)}", font="Microsoft YaHei",
                            font_size=34, color=YELLOW)
                 lab.next_to(dot, UP, buff=0.2)
-                marks += [dot, lab]
+                marks += [dot, _legible(lab)]
         if show_vertex:
             vertex = Dot(axes.c2p(vertex_x, vertex_y), color=WHITE, radius=0.09)
             lab_v = Text(f"顶点 ({_fmt(vertex_x)}, {_fmt(vertex_y)})",
                          font="Microsoft YaHei", font_size=32, color=WHITE)
             lab_v.next_to(vertex, RIGHT, buff=0.25).shift(UP * 0.32)
-            marks += [vertex, lab_v]
+            marks += [vertex, _legible(lab_v)]
 
         # Animation budget proportional to narration duration; rest is hold.
         t_title = duration * 0.10
@@ -186,25 +223,29 @@ class VtGraphScene(Scene):
         show_shading = params.get("show_shading", True)
         layout = _layout(cfg)
         _apply_frame(self, cfg)
-        self.camera.background_color = "#0f1b2d"
+        self.camera.background_color = BACKGROUND
         x_max = t_end * 1.25
         y_max = max(v0, v_end) * 1.22
 
         title = Text(title_text, font="Microsoft YaHei",
                      font_size=layout["font"], color=WHITE)
         title.to_edge(UP, buff=0.35).shift(LEFT * (0 if layout["portrait"] else 2.5))
+        xr = [0, x_max, _tick_step(0, x_max, 7 if layout["portrait"] else 15)]
+        yr = [0, y_max, _tick_step(0, y_max, 8)]
         axes = Axes(
-            x_range=[0, x_max, 1], y_range=[0, y_max, 1],
+            x_range=xr, y_range=yr,
             x_length=layout["x_length"],
             y_length=layout["y_length"] if layout["portrait"] else 4.7,
-            axis_config={"color": "#8fa6bf", "include_tip": True},
+            axis_config={"color": MUTED, "include_tip": True},
             x_axis_config={"include_numbers": False},
             y_axis_config={"include_numbers": False},
         ).shift(LEFT * 0.4 + UP * 0.45)
-        axis_labels = []
-        lab_v_axis = Text("v", font="Microsoft YaHei", font_size=36, color="#8fa6bf")
+        axis_labels = _numbers(axes, xr, yr, 17 if layout["portrait"] else 23,
+                               skip_y=(v0,) if show_labels else (),
+                               skip_x=(t_end,) if show_labels else ())
+        lab_v_axis = Text("v", font="Microsoft YaHei", font_size=36, color=MUTED)
         lab_v_axis.next_to(axes.c2p(0, y_max), UP, buff=0.12)
-        lab_t_axis = Text("t", font="Microsoft YaHei", font_size=36, color="#8fa6bf")
+        lab_t_axis = Text("t", font="Microsoft YaHei", font_size=36, color=MUTED)
         lab_t_axis.next_to(axes.c2p(x_max, 0), RIGHT, buff=0.14)
         axis_labels += [lab_v_axis, lab_t_axis]
 
@@ -212,10 +253,10 @@ class VtGraphScene(Scene):
         rect = Polygon(
             axes.c2p(0, 0), axes.c2p(t_end, 0),
             axes.c2p(t_end, v0), axes.c2p(0, v0),
-            color="#2e86ab", fill_opacity=0.45, stroke_width=0)
+            color=AREA, fill_opacity=0.45, stroke_width=0)
         tri = Polygon(
             axes.c2p(0, v0), axes.c2p(t_end, v0), axes.c2p(t_end, v_end),
-            color="#f5b942", fill_opacity=0.45, stroke_width=0)
+            color=HIGHLIGHT, fill_opacity=0.45, stroke_width=0)
         split = DashedLine(axes.c2p(0, v0), axes.c2p(t_end, v0),
                            color=WHITE, stroke_width=3)
         line = axes.plot(lambda t: v0 + (v_end - v0) / t_end * t,
@@ -229,17 +270,22 @@ class VtGraphScene(Scene):
             eq.to_edge(UP, buff=0.42).shift(RIGHT * 4.4)
 
         marks = []
-        lab_v0 = Text("v₀", font="Microsoft YaHei", font_size=38, color=WHITE)
+        lab_v0 = Text(f"v₀={_fmt(v0)}", font="Microsoft YaHei", font_size=23, color=WHITE)
         lab_v0.next_to(axes.c2p(0, v0), LEFT, buff=0.22)
-        lab_v = Text("v", font="Microsoft YaHei", font_size=38, color=YELLOW)
+        lab_v = Text(f"v={_fmt(v_end)}", font="Microsoft YaHei", font_size=26, color=YELLOW)
         lab_v.next_to(axes.c2p(t_end, v_end), RIGHT, buff=0.22)
-        lab_t = Text("t", font="Microsoft YaHei", font_size=38, color=WHITE)
+        lab_t = Text(f"t={_fmt(t_end)}", font="Microsoft YaHei", font_size=24, color=WHITE)
         lab_t.next_to(axes.c2p(t_end, 0), DOWN, buff=0.18)
         dot_v0 = Dot(axes.c2p(0, v0), color=WHITE, radius=0.09)
         dot_v = Dot(axes.c2p(t_end, v_end), color=YELLOW, radius=0.11)
         lab_area = Text("面积 S = 位移 x", font="Microsoft YaHei",
                         font_size=38, color=WHITE)
-        lab_area.move_to(axes.c2p(t_end * 0.48, v0 * 0.7))
+        # Keep the caption inside the shaded region even for a zero start speed.
+        span = abs(axes.c2p(t_end, 0)[0] - axes.c2p(0, 0)[0])
+        if lab_area.width > span * 0.52:
+            lab_area.scale_to_fit_width(span * 0.52)
+        center = 0.65 if v_end >= v0 else 0.35
+        lab_area.move_to(axes.c2p(t_end * center, max(v0, v_end) * 0.25))
         marks += [dot_v0, dot_v]
         if show_labels:
             marks += [lab_v0, lab_v, lab_t]
@@ -315,7 +361,7 @@ class FunctionGraphScene(Scene):
         title_text = cfg.get("title", "函数图像")
         layout = _layout(cfg)
         _apply_frame(self, cfg)
-        self.camera.background_color = "#0f1b2d"
+        self.camera.background_color = BACKGROUND
         x_min = float(params.get("x_min", -6.2832))
         x_max = float(params.get("x_max", 6.2832))
         show_labels = params.get("show_labels", True)
@@ -342,22 +388,16 @@ class FunctionGraphScene(Scene):
         title = Text(title_text, font="Microsoft YaHei",
                      font_size=layout["font"], color=WHITE)
         title.to_edge(UP, buff=0.35).shift(LEFT * layout["title_shift"])
+        xr = [x_min, x_max, _tick_step(x_min, x_max, 7 if layout["portrait"] else 15)]
+        yr = [y_lo, y_hi, _tick_step(y_lo, y_hi, 8)]
         axes = Axes(
-            x_range=[x_min, x_max, 1], y_range=[y_lo, y_hi, 1],
+            x_range=xr, y_range=yr,
             x_length=layout["x_length"], y_length=layout["y_length"],
-            axis_config={"color": "#8fa6bf", "include_tip": True},
+            axis_config={"color": MUTED, "include_tip": True},
             x_axis_config={"include_numbers": False},
             y_axis_config={"include_numbers": False},
         ).shift(DOWN * 0.05)
-        tick_labels = []
-        if show_ticks:
-            for v in range(math.ceil(x_min), math.floor(x_max) + 1):
-                if v == 0:
-                    continue
-                lab = Text(str(v), font="Microsoft YaHei", font_size=24,
-                           color="#8fa6bf")
-                lab.next_to(axes.c2p(v, 0), DOWN, buff=0.12)
-                tick_labels.append(lab)
+        tick_labels = _numbers(axes, xr, yr, 17 if layout["portrait"] else 23) if show_ticks else []
         # Curve as segments split at non-finite / clipped samples.
         segments, current = [], []
         for x, y in samples:
@@ -384,10 +424,10 @@ class FunctionGraphScene(Scene):
         marks = []
         if show_labels:
             lab_x = Text("x", font="Microsoft YaHei", font_size=34,
-                         color="#8fa6bf")
+                         color=MUTED)
             lab_x.next_to(axes.c2p(x_max, 0), RIGHT, buff=0.14)
             lab_y = Text("y", font="Microsoft YaHei", font_size=34,
-                         color="#8fa6bf")
+                         color=MUTED)
             lab_y.next_to(axes.c2p(0, y_hi), UP, buff=0.12)
             marks += [lab_x, lab_y]
 
@@ -434,7 +474,7 @@ class GeometryTriangleScene(Scene):
         title_text = cfg.get("title", "三角形")
         layout = _layout(cfg)
         _apply_frame(self, cfg)
-        self.camera.background_color = "#0f1b2d"
+        self.camera.background_color = BACKGROUND
         geo = triangle_geometry(params)
         pts = geo["points"]
         show_labels = params.get("show_labels", True)
@@ -475,7 +515,7 @@ class GeometryTriangleScene(Scene):
                 norm = math.hypot(dx, dy) or 1.0
                 lab.move_to([screen[name][0] + dx / norm * 0.45,
                              screen[name][1] + dy / norm * 0.45, 0])
-                marks += [dot, lab]
+                marks += [dot, _legible(lab)]
         if show_sides:
             for side, (p, q) in {"AB": ("A", "B"), "BC": ("B", "C"),
                                  "CA": ("C", "A")}.items():
@@ -484,20 +524,29 @@ class GeometryTriangleScene(Scene):
                 lab = Text(f"{side} = {_fmt(round(geo['sides'][side], 2))}",
                            font="Microsoft YaHei", font_size=32,
                            color=YELLOW)
-                lab.move_to(mid)
+                # Offset by the projected half-size along the outward normal.
+                dx = screen[q][0] - screen[p][0]
+                dy = screen[q][1] - screen[p][1]
+                length = math.hypot(dx, dy) or 1.0
+                nx, ny = -dy / length, dx / length
+                other = screen[next(k for k in "ABC" if k not in side)]
+                if nx * (other[0] - mid[0]) + ny * (other[1] - mid[1]) > 0:
+                    nx, ny = -nx, -ny
+                gap = (abs(nx) * lab.width + abs(ny) * lab.height) / 2 + 0.12
+                lab.move_to([mid[0] + nx * gap, mid[1] + ny * gap, 0])
                 marks.append(lab)
         if show_angles:
             for name in "ABC":
                 ang = geo["angles"][name]
                 lab = Text(f"∠{name} = {_fmt(round(ang))}°",
-                           font="Microsoft YaHei", font_size=30,
+                           font="Microsoft YaHei", font_size=23,
                            color=WHITE)
                 gx = sum(p[0] for p in screen.values()) / 3
                 gy = sum(p[1] for p in screen.values()) / 3
                 lab.move_to([screen[name][0]
-                             + (gx - screen[name][0]) * 0.28,
+                             + (gx - screen[name][0]) * 0.53,
                              screen[name][1]
-                             + (gy - screen[name][1]) * 0.28, 0])
+                             + (gy - screen[name][1]) * 0.53, 0])
                 marks.append(lab)
         if show_right:
             for name, (p, q) in {"A": ("B", "C"), "B": ("A", "C"),
@@ -554,7 +603,7 @@ class GeometryCircleScene(Scene):
         title_text = cfg.get("title", "圆")
         layout = _layout(cfg)
         _apply_frame(self, cfg)
-        self.camera.background_color = "#0f1b2d"
+        self.camera.background_color = BACKGROUND
         geo = circle_geometry(params)
         cx, cy = geo["center"]
         radius = geo["radius"]
@@ -573,20 +622,17 @@ class GeometryCircleScene(Scene):
         half_x = half_y * x_length / y_length
         x_lo, x_hi = cx - half_x, cx + half_x
         y_lo, y_hi = cy - half_y, cy + half_y
-        # Tick step keeps at most ~13 labels per axis.
-        step = 1
-        while (x_hi - x_lo) / step > 13 or (y_hi - y_lo) / step > 13:
-            step += 1
-
         title = Text(title_text, font="Microsoft YaHei",
                      font_size=layout["font"], color=WHITE)
         title.to_edge(UP, buff=0.35)
         if not layout["portrait"]:
             title.shift(LEFT * layout["title_shift"])
+        xr = [x_lo, x_hi, _tick_step(x_lo, x_hi, 7 if layout["portrait"] else 15)]
+        yr = [y_lo, y_hi, _tick_step(y_lo, y_hi, 8)]
         axes = Axes(
-            x_range=[x_lo, x_hi, step], y_range=[y_lo, y_hi, step],
+            x_range=xr, y_range=yr,
             x_length=x_length, y_length=y_length,
-            axis_config={"color": "#8fa6bf", "include_tip": True},
+            axis_config={"color": MUTED, "include_tip": True},
             x_axis_config={"include_numbers": False},
             y_axis_config={"include_numbers": False},
         )
@@ -596,26 +642,7 @@ class GeometryCircleScene(Scene):
 
         label_font = 22 if layout["portrait"] else 32
         tick_font = 18 if layout["portrait"] else 24
-        tick_labels = []
-        if show_ticks:
-            v = math.ceil(x_lo / step) * step
-            while v <= x_hi:
-                if v != 0:
-                    lab = Text(_fmt(v), font="Microsoft YaHei",
-                               font_size=tick_font, color="#8fa6bf")
-                    lab.next_to(axes.c2p(v, 0) if y_lo <= 0 <= y_hi
-                                else axes.c2p(v, y_lo), DOWN, buff=0.12)
-                    tick_labels.append(lab)
-                v += step
-            v = math.ceil(y_lo / step) * step
-            while v <= y_hi:
-                if v != 0:
-                    lab = Text(_fmt(v), font="Microsoft YaHei",
-                               font_size=tick_font, color="#8fa6bf")
-                    lab.next_to(axes.c2p(0, v) if x_lo <= 0 <= x_hi
-                                else axes.c2p(x_lo, v), LEFT, buff=0.14)
-                    tick_labels.append(lab)
-                v += step
+        tick_labels = _numbers(axes, xr, yr, tick_font) if show_ticks else []
 
         unit = x_length / (x_hi - x_lo)  # screen units per math unit
         circle = Circle(radius=radius * unit, color=BLUE,
@@ -646,9 +673,13 @@ class GeometryCircleScene(Scene):
                          font="Microsoft YaHei", font_size=label_font,
                          color=WHITE)
             if layout["portrait"]:
-                lab_c.next_to(centre_dot, DOWN, buff=0.18).shift(LEFT * 0.3)
+                lab_c.next_to(eq if show_equation else title, DOWN, buff=.15)
             else:
-                lab_c.next_to(centre_dot, LEFT, buff=0.28).shift(DOWN * 0.35)
+                lab_c.next_to(circle, RIGHT, buff=.36)
+                if lab_c.width > 3.1:
+                    lab_c.scale_to_fit_width(3.1)
+            lab_c.add_background_rectangle(color=BACKGROUND, opacity=.94, buff=.045)
+            lab_c.set_z_index(6)
             marks += [centre_dot, lab_c]
         if show_radius:
             ang = math.radians(45)
@@ -659,20 +690,21 @@ class GeometryCircleScene(Scene):
             lab_r = Text(f"半径 r = {_fmt(radius)}",
                          font="Microsoft YaHei", font_size=label_font,
                          color=YELLOW)
-            mid = [(axes.c2p(cx, cy)[i] + rim[i]) / 2 for i in range(3)]
-            lab_r.move_to(mid).shift(
-                UP * (0.34 if layout["portrait"] else 0.52)
-                + RIGHT * (0.35 if layout["portrait"] else 0.6))
+            if layout["portrait"]:
+                lab_r.next_to(lab_c if show_center else (eq if show_equation else title), DOWN, buff=.12)
+            else:
+                lab_r.next_to(circle, RIGHT, buff=.36).shift(UP*.92)
+            lab_r.add_background_rectangle(color=BACKGROUND, opacity=.94, buff=.045)
+            lab_r.set_z_index(6)
             marks += [radius_line, lab_r]
         if show_labels:
             lab_x = Text("x", font="Microsoft YaHei",
-                         font_size=label_font, color="#8fa6bf")
+                         font_size=label_font, color=MUTED)
             lab_x.next_to(axes.c2p(x_hi, 0) if y_lo <= 0 <= y_hi
                           else axes.c2p(x_hi, y_lo), RIGHT, buff=0.12)
             lab_y = Text("y", font="Microsoft YaHei",
-                         font_size=label_font, color="#8fa6bf")
-            lab_y.next_to(axes.c2p(0, y_hi) if x_lo <= 0 <= x_hi
-                          else axes.c2p(x_lo, y_hi), UP, buff=0.12)
+                         font_size=label_font, color=MUTED)
+            lab_y.next_to(axes.y_axis.get_end(), LEFT if layout["portrait"] else UP, buff=.19)
             marks += [lab_x, lab_y]
 
         t_title = duration * 0.10
@@ -692,3 +724,49 @@ class GeometryCircleScene(Scene):
         else:
             self.wait(t_marks)
         self.wait(hold)
+
+
+class ParabolaSweepScene(Scene):
+    """Continuously sample y=a*x² on the visible part of a fixed coordinate plane."""
+    def construct(self):
+        from manim import ValueTracker, always_redraw, linear
+        cfg = _config()
+        _apply_frame(self,cfg)
+        self.camera.background_color=BACKGROUND
+        params=cfg.get("params",{})
+        start=float(params.get("start_a",.5))
+        end=float(params.get("end_a",2))
+        seconds=float(cfg.get("duration",8))
+        portrait=_layout(cfg)["portrait"]
+        title=Text(cfg.get("title","二次函数的开口"),font="Microsoft YaHei",
+                   font_size=26 if portrait else 38,color=WHITE)
+        if title.width > self.camera.frame_width-.6:
+            title.scale_to_fit_width(self.camera.frame_width-.6)
+        title.to_edge(UP,buff=.32)
+        heading=Text(f"y = ax²     a : {_fmt(start)} → {_fmt(end)}",font="Microsoft YaHei",
+                     font_size=23 if portrait else 30,color=YELLOW)
+        if heading.width > self.camera.frame_width-.5:
+            heading.scale_to_fit_width(self.camera.frame_width-.5)
+        heading.next_to(title,DOWN,buff=.2)
+        xr=[-3.5,3.5,1]
+        yr=[-5,5,2] if start*end<0 else ([-1,6,1] if start>0 else [-6,1,1])
+        axes=Axes(x_range=xr,y_range=yr,x_length=3.45 if portrait else 9.4,
+                  y_length=4.05 if portrait else 4.45,
+                  axis_config={"color":MUTED,"include_numbers":False}).shift(DOWN*.1)
+        ticks=_numbers(axes,xr,yr,15 if portrait else 21)
+        for axis,label,direction in [(axes.x_axis,"x",RIGHT),(axes.y_axis,"y",LEFT)]:
+            ticks.append(Text(label,font="Microsoft YaHei",font_size=20,color=MUTED)
+                         .next_to(axis.get_end(),direction,buff=.14))
+        a=ValueTracker(start)
+        def curve():
+            value=a.get_value()
+            bound=(yr[1] if value>0 else -yr[0])-.32
+            xmax=min(3.26,math.sqrt(bound/max(abs(value),1e-6)))
+            return axes.plot(lambda x:value*x*x,x_range=[-xmax,xmax,xmax/60],color=BLUE,
+                             stroke_width=6,use_smoothing=False)
+        guide=curve().set_stroke(opacity=.28,width=4)
+        moving=always_redraw(curve)
+        self.add(title,heading,axes,*ticks,guide,moving)
+        self.wait(seconds*.15)
+        self.play(a.animate.set_value(end),rate_func=linear,run_time=seconds*.67)
+        self.wait(seconds*.18)

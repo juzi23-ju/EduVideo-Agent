@@ -110,14 +110,21 @@ h1 {{ font-size:{h1}px; font-weight:700; line-height:1.25; }}
 .note {{ margin-top:48px; font-size:{note}px; color:#b9c7d9; line-height:1.6; }}
 .conclusion .big {{ margin-top:70px; text-align:center; font-size:{big}px; padding:56px 40px;
                    background:rgba(245,185,66,0.12); border:2px solid #f5b942; border-radius:22px; }}
-""" + _density_css(portrait)
+""" + _density_css(portrait) + """
+.lecture{justify-content:center;overflow-wrap:anywhere;text-wrap:balance}
+.lecture .speech{font-size:58px;line-height:1.55;margin-top:44px;padding-left:38px;
+border-left:8px solid var(--accent,#f5b942);white-space:pre-wrap}
+@media(orientation:landscape){.lecture.with-clip{padding-right:55%}}
+@media(orientation:portrait){.lecture.with-clip{padding-top:62vw}}
+"""
 
 
-def _page(body: str, width: int = 1920, height: int = 1080) -> str:
+def _page(body: str, width: int = 1920, height: int = 1080, preset="classic") -> str:
+    from .presets import style
     katex_css = (KATEX_DIR / "katex.min.css").as_uri()
     katex_js = (KATEX_DIR / "katex.min.js").as_uri()
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<link rel="stylesheet" href="{katex_css}"><style>{_css(width, height)}</style></head>
+<link rel="stylesheet" href="{katex_css}"><style>{_css(width, height)}{style(preset)}</style></head>
 <body>{body}<script src="{katex_js}"></script>
 <script>
 window.renderFormulas = function() {{
@@ -139,6 +146,12 @@ window.validateLatex = function(list) {{
 
 def _scene_body(scene: Scene, current: int) -> str:
     title = html_lib.escape(scene.title)
+    if scene.template == "narrative":
+        text = html_lib.escape(scene.steps[0].say)
+        tag = html_lib.escape(scene.kicker or "讲解")
+        layout = "with-clip" if scene.shot else ""
+        return (f'<div class="wrap lecture {layout}"><div class="kicker">{tag}</div>'
+                f'<h1>{title}</h1><div class="speech">{text}</div></div>')
     if scene.template == "title":
         sub = html_lib.escape(scene.subtitle or "")
         kicker = html_lib.escape(scene.kicker or "EDUVIDEO")
@@ -168,6 +181,7 @@ class HtmlRenderer:
         if not (KATEX_DIR / "katex.min.js").exists():
             raise FileNotFoundError(f"KaTeX not vendored at {KATEX_DIR}")
         self.width, self.height = width, height
+        self.repairs = []
         self._pw = None
         self._browser = None
         self._page = None
@@ -191,9 +205,13 @@ class HtmlRenderer:
         # (set_content's about:blank origin blocks file:// subresources).
         tmp = ROOT / ".tmp" / "render"
         tmp.mkdir(parents=True, exist_ok=True)
-        page_file = tmp / "page.html"
-        page_file.write_text(_page(body, self.width, self.height), encoding="utf-8")
-        self._page.goto(page_file.as_uri(), wait_until="load")
+        import uuid
+        page_file = tmp / (uuid.uuid4().hex + ".html")
+        page_file.write_text(_page(body, self.width, self.height, self.preset), encoding="utf-8")
+        try:
+            self._page.goto(page_file.as_uri(), wait_until="load")
+        finally:
+            page_file.unlink(missing_ok=True)
 
     def validate(self, latex_list: list[str]) -> None:
         """Pre-render KaTeX check; raises LatexError listing bad formulas."""
@@ -202,14 +220,59 @@ class HtmlRenderer:
         if errors:
             raise LatexError("KaTeX validation failed: " + "; ".join(errors))
 
+    preset = "classic"
+    background: Path | None = None
+
     def render_scene_frames(self, scene: Scene, out_dir: Path) -> list[Path]:
         """One PNG per step (title page: single frame repeated by caller durations)."""
+        try:
+            return self._render(scene, out_dir)
+        except OverflowError_:
+            if scene.template != "formula_steps" or len(scene.steps) < 2:
+                raise
+        from dataclasses import replace
+        frames = []
+        for i, step in enumerate(scene.steps):
+            single = replace(scene, title=f"{scene.title} · {i+1}/{len(scene.steps)}", steps=[step])
+            frames.extend(self._render(single, out_dir / str(i)))
+        self.repairs.append(dict(scene_id=scene.scene_id, action="split_steps", pages=len(frames)))
+        return frames
+
+    def _render(self, scene, out_dir):
         out_dir.mkdir(parents=True, exist_ok=True)
         frames: list[Path] = []
         indices = [0] if scene.template == "title" else list(range(len(scene.steps)))
         for idx in indices:
             self._load(_scene_body(scene, idx))
+            if self.background:
+                import base64
+                import mimetypes
+                mime = mimetypes.guess_type(self.background.name)[0]
+                data = base64.b64encode(self.background.read_bytes()).decode("ascii")
+                from .presets import palette
+                self._page.evaluate("""async ([src,bg]) => {
+                    const image = new Image();
+                    image.src = src;
+                    try { await image.decode(); } catch { return; }
+                    document.body.style.background =
+                        'linear-gradient('+bg+'cc,'+bg+'f2),url(' + src + ') center/cover';
+                }""", [f"data:{mime};base64,{data}",palette(self.preset)["bg"]])
             self._page.evaluate("async () => { await document.fonts.ready; window.renderFormulas(); }")
+            if self.preset == "focus" and scene.template == "formula_steps":
+                self._page.locator(".current .no").evaluate(
+                    "(el, text) => el.textContent=text", f"{idx+1} / {len(scene.steps)}")
+            if scene.template == "narrative":
+                fits = self._page.evaluate("""() => {
+                    const box=document.querySelector('.lecture'), el=box.querySelector('.speech');
+                    const bottom=innerHeight-parseFloat(getComputedStyle(box).paddingBottom);
+                    for(let n=58;n>=26;n-=2){
+                      el.style.fontSize=n+'px';
+                      if(el.getBoundingClientRect().bottom<=bottom+1 && box.scrollHeight<=box.clientHeight+1)return true;
+                    }
+                    return false;
+                }""")
+                if not fits:
+                    raise OverflowError_(f"scene {scene.scene_id}: shorten narration")
             self._shrink_to_fit(scene)
             frame = out_dir / f"frame_{idx:06d}.png"
             self._page.screenshot(path=str(frame))

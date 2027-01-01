@@ -33,7 +33,7 @@
         "show_radius": true,
         "show_equation": true,
         "show_labels": true,
-        "show_ticks": false
+        "show_ticks": true
       },
       "steps": [
         {

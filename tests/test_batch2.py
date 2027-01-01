@@ -113,7 +113,7 @@ def test_render_manim_config_carries_params_and_aspect(tmp_path, monkeypatch):
     class FakeResult:
         returncode = 0
 
-    def fake_run(cmd, cwd=None, env=None, stdout=None, stderr=None):
+    def fake_run(cmd, cwd=None, env=None, stdout=None, stderr=None, timeout=None):
         seen["cmd"] = cmd
         config = json.loads(Path(env["EDUVIDEO_SCENE_CONFIG"]).read_text("utf-8"))
         seen["config"] = config

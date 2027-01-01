@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROUTES = {"html", "manim"}
-HTML_TEMPLATES = {"title", "formula_steps", "conclusion"}
-MANIM_TEMPLATES = {"parabola", "vt_graph", "function_graph",
+HTML_TEMPLATES = {"title", "formula_steps", "conclusion", "narrative"}
+MANIM_TEMPLATES = {"parabola_sweep", "parabola", "vt_graph", "function_graph",
                    "geometry_triangle", "geometry_circle"}
 
 # Canvas presets for CLI --aspect. Default stays 16:9 for old storyboards.
@@ -31,6 +31,10 @@ def aspect_dimensions(aspect: str) -> tuple[int, int]:
 # Manim template parameters: name -> (kind, default, min, max).
 # kind is "number" or "bool". Defaults reproduce the original demos.
 MANIM_PARAM_SPECS: dict[str, dict[str, tuple]] = {
+    "parabola_sweep": {
+        "start_a": ("number", 0.5, -3, 3),
+        "end_a": ("number", 2, -3, 3),
+    },
     "parabola": {
         "a": ("number", 1.0, -10.0, 10.0),
         "b": ("number", -2.0, -20.0, 20.0),
@@ -135,6 +139,9 @@ def validate_manim_params(template: str, params, where: str) -> dict:
                     f"{where}: param {key}={value} out of range [{lo}, {hi}]")
             cleaned[key] = value
     merged = {k: spec[1] for k, spec in specs.items()} | cleaned
+    if template == "parabola_sweep":
+        if merged["start_a"] == merged["end_a"] or min(abs(merged[k]) for k in ("start_a","end_a")) < .1:
+            raise StoryboardError("动画系数的起止值必须不同且绝对值不小于 0.1")
     if template == "parabola" and merged["a"] == 0:
         raise StoryboardError(f"{where}: param a must be non-zero for parabola")
     if template == "vt_graph" and merged["v"] == merged["v0"]:
@@ -274,6 +281,7 @@ class Scene:
     steps: list[Step] = field(default_factory=list)
     subtitle: str | None = None
     kicker: str | None = None
+    shot: str | None = None
     params: dict = field(default_factory=dict)
 
 
@@ -299,9 +307,13 @@ def parse_storyboard(raw: dict) -> Storyboard:
     for i, s in enumerate(raw["scenes"]):
         where = f"scenes[{i}]"
         scene_id = s.get("scene_id")
-        if not scene_id or scene_id in seen_ids:
+        import re
+        if (not isinstance(scene_id, str) or not re.fullmatch(r"[\w-]{1,64}", scene_id)
+                or Path(scene_id).is_reserved()):
+            raise StoryboardError(f"{where}: unsafe scene_id")
+        if scene_id.casefold() in seen_ids:
             raise StoryboardError(f"{where}: scene_id missing or duplicated: {scene_id!r}")
-        seen_ids.add(scene_id)
+        seen_ids.add(scene_id.casefold())
         route = s.get("route")
         if route not in ROUTES:
             raise StoryboardError(f"{where} ({scene_id}): route must be one of {sorted(ROUTES)}")
@@ -334,7 +346,13 @@ def parse_storyboard(raw: dict) -> Storyboard:
                 f"{where} ({scene_id}): params only allowed for manim route")
         else:
             params = {}
-        scenes.append(Scene(scene_id=scene_id, route=route, template=template,
+        shot = s.get("shot")
+        if shot is not None and (template!="narrative" or not isinstance(shot,str)
+                                 or not re.fullmatch(r"[0-9a-f]{32}-\d{2}",shot)):
+            raise StoryboardError("无效素材编号")
+        if template == "narrative" and (len(steps)!=1 or len(steps[0].say)>150 or len(s["title"])>36):
+            raise StoryboardError("讲稿卡每幕一句，最多 150 字，标题最多 36 字")
+        scenes.append(Scene(shot=shot, scene_id=scene_id, route=route, template=template,
                             title=s["title"], steps=steps, subtitle=s.get("subtitle"),
                             kicker=s.get("kicker"), params=params))
     if raw.get("aspect") is not None:
@@ -342,6 +360,9 @@ def parse_storyboard(raw: dict) -> Storyboard:
     else:
         width = int(raw.get("width", 1920))
         height = int(raw.get("height", 1080))
+    if (not all(2 <= n <= 4096 and n % 2 == 0 for n in (width, height))
+            or not 1 <= int(raw.get("fps", 30)) <= 60):
+        raise StoryboardError("Invalid frame dimensions or fps")
     return Storyboard(title=raw.get("title", ""), scenes=scenes,
                       width=width, height=height,
                       fps=int(raw.get("fps", 30)))
