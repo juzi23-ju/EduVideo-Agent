@@ -1,180 +1,176 @@
 # EduVideo Agent
 
-Windows 本机教育视频 Agent 项目。环境按
-`EduVideo_Agent_环境安装与AI交接清单 V1.0` 的 P0 清单搭建，
-全部位于 `D:\Projects\EduVideoAgent`，缓存与浏览器也在 D 盘。
+面向教学讲解的本地视频工作台。输入知识点、讲稿或已有分镜，生成可逐幕校对的课程视频。支持横竖屏、数学动画、素材匹配、配音字幕、原片剪辑与质量评估。
 
-## 先读
+[安装与架构](docs/delivery.md) · [离线验收记录](docs/final-acceptance.md) · [渲染设计](docs/rendering-design.md)
 
-- `environment_report.md`：实机盘点、版本、路径、未验证项
-- `requirements-p0.lock.txt` / `requirements-manim.lock.txt`：锁定版本
-- `smoke/smoke_report.md`：冒烟测试结果
-- `docs/model-services-design.md`：CLIP/VLM/ASR/TTS 百炼平替设计（本地不装大模型）
-- `docs/rendering-design.md`：Manim/HTML 双路线与 KaTeX 公式渲染设计（不装 LaTeX）
+## 快速开始
 
-## 每次开工
+首次使用请按[部署指南](docs/delivery.md)准备 Python 3.11、两个虚拟环境、Chromium 和 FFmpeg。在项目根目录用 PowerShell 启动本机服务。
 
 ```powershell
-. D:\Projects\EduVideoAgent\scripts\env.ps1
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
-# http://127.0.0.1:8765/health
+. ./scripts/env.ps1
+& ./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-- 主环境：`.venv`（Python 3.11，FastAPI / Playwright 等）
-- Manim 环境：`.venv-manim`（单独隔离）
-- FFmpeg：`.tools\ffmpeg\bin\ffmpeg.exe`（含 ffprobe）
-- ComfyUI：复用已有 `D:\AI\ComfyUI\ComfyUI_windows_portable`，不要改它的 Python/torch
-- GPU 任务并发 = 1；收费 API 默认关闭（`MAX_JOB_BUDGET=0`）
-- CLIP/VLM/ASR/TTS 已定走百炼在线平替（见 docs/model-services-design.md），本地不装；
-  收费调用默认关闭（预算 0），启用前 tony 定上限
-- 其余 P1（Remotion/视频大模型）未安装，公式走 KaTeX 见渲染设计，启用前先汇报下载量与费用
-
-## 最小演示流水线（2026-12-31 第一阶段）
-
-零成本端到端：分镜 JSON → KaTeX 公式页 / Manim 图形 → FakeTTS 静音占位配音
-→ 字幕烧录 → MP4。样例为一元二次方程求根公式推导（16:9，约 85 秒）。
+打开 [工作台](http://127.0.0.1:8765/)。无需密钥即可在另一个终端生成静音样片。
 
 ```powershell
-. D:\Projects\EduVideoAgent\scripts\env.ps1
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json
-# 产出 output\demo-quadratic.mp4，工作文件在 output\work\demo-quadratic\
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m pytest tests -q
+. ./scripts/env.ps1
+& ./.venv/Scripts/python.exe -m app.cli examples/quadratic/storyboard.json --tts fake --out output/quadratic.mp4
 ```
 
-模块：`app/storyboard.py` 分镜校验、`app/render_html.py` HTML+KaTeX 逐帧截图
-（KaTeX 本地 vendored 于 `assets/katex/`，不用 CDN，坏公式渲染前拦截）、
-`app/render_manim.py`+`app/manim_scenes.py` Manim 图形（中文 Text，不用 MathTex）、
-`app/tts_fake.py` FakeTTS、`app/tts_bailian.py` 百炼真声、`app/subtitles.py` 字幕时间轴、`app/compose.py` FFmpeg 合成。
+## 技术架构
 
-默认配音是**静音占位**（零成本）；真声版用百炼 CosyVoice
-`cosyvoice-v3-flash` 系统音色 `longxiaoxia_v3`（龙小夏），硬预算闸
-累计上限默认 1 元、按句缓存、字幕按 ffprobe 实测时长对齐：
+| 模块 | 实现 |
+| --- | --- |
+| 工作台与任务管理 | FastAPI、本地队列、SQLite 工作锁 |
+| 教学规划 | 结构化分镜、教学技能、可选 MCP 导演 |
+| 视频渲染 | Playwright、KaTeX、Manim、FFmpeg |
+| 素材与讲义 | 标签匹配、词法检索、可选多模态向量检索 |
+| 质量与追踪 | 分镜检查、视觉审核、任务事件、费用账本 |
 
-```powershell
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json --tts bailian --out output\demo-quadratic-voiced.mp4
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe scripts\audition_voices.py  # 三音色试听留档
-```
+在线生成、配音和模型审核需要单独配置服务凭据，可能产生费用。不要将凭据写入仓库。
 
-分镜格式见 `examples/quadratic/storyboard.json` 与 `docs/rendering-design.md`。
+## 本地任务与复用
+
+网页按单进程运行，最多同时接收四个未完成任务，逐个执行。任务状态、日志、分镜和工作文件位于
+`output/jobs/<id>/`。重启后未完成任务标记为中断。默认自动主题使用独立 ID，手动指定
+`--slug`、`--work` 或 `--out` 会复用指定位置。数学审核失败时可检查 rejected.json。
+再次运行会按场景内容、背景、画幅、配音时长和渲染源码复用片段，详见 report.json 的 reused_scenes。
+
+`--match-images` 或网页勾选背景图会在已登记的本地图片中匹配 HTML 场景标题，
+优先使用在标题中出现的最长标签或描述，最短两个字符，找不到则保留原背景。无需远程检索。
+审图通过 CLI 的 `--review` 启用，取每幕最后一步结束前约 150 毫秒。时长容差仅用于脚本调整，
+报告另列实际偏差。默认音色系数 0.9192 来自五份去重后的本地配音记录，可用 python -m scripts.calibrate_voice 重新估算。
+
+预算首次写入时从 tts-usage.json 导入 SQLite，以同目录 tts-usage.json.sqlite3 为准。
+JSON 作为兼容快照。请同时备份两个文件，勿并行运行旧版。pending 表示预留或调用异常后费用未知，
+在核对实际账单前持续占用额度。估算口径无法保证实际账单上限。模型调用可能收费。
+
+## 分镜校对与对账
+
+网页可选「先生成分镜」，完成后点击「审核分镜并出片」，编辑标题、讲稿和已有的公式或说明。
+确认后选静音预览或真声出片，每次提交都会创建子任务。人工编辑后不再调用模型自审。
+本地规则仅核对能匹配的简单算术、圆标准式与抛物线顶点，其他公式标为 unverified。
+公式页缩放后仍溢出时自动按步骤分页，再次失败则停止。work/report.json 中的
+math_checks、repairs 和 reused_scenes 分别记录规则、分页和缓存复用。
+
+使用 `python -m app.cli --pending` 查看预留。仅在确认调用已结束且核对实际账单后，
+使用 `python -m app.cli --settle ID --charged 金额 --reference 账单编号` 结算单条记录。
+预留未满 30 分钟或已结算时拒绝操作。请勿在编号中填写凭证。未收费也须核对后才可填 0。
+
+## 质量评估与可选模型调用
+
+- --semantic-images 先按标签匹配，再用同模型向量对本地有效图片排序。余弦相似度至少 0.65 才采用，此阈值尚未经过人工标注集校准。只发送查询文本，可能产生费用。
+- --repair-review 启用逐幕 VLM 审图。对只有字幕遮挡问题的场景，缩小画面并上移，重新合成候选片，仅复审改动场景一次。全部复审通过且时长差不超过 0.1 秒才替换原片。其他问题保留供人工处理。网页静音预览不调用这些服务。
+- report.json 的 quality 分别记录总时长对齐（与配音总时长相差不超过 0.15 秒）、目标时长达标（±10%）、公式规则覆盖率、审图通过率。前两项为二值指标。未评估项目为 null。覆盖率不能代表教学正确率。
+- 较长字幕按标点或长度拆分，句内时刻按文本权重插值，保持原始音频句界。生成分镜的语速系数只校准默认音色。独立校验支持圆的一般式和明确标出的部分二次函数零点。
+
+## 离线演示
+
+网页支持「圆的方程」「速度与时间图像」「等比数列求和」。也可以执行
+`python -m app.cli examples/auto-circle-equation-v2/storyboard.json --tts local --out output/local-circle.mp4`。
+本地模式只读取已缓存的完整配音，缺失时整片使用静音轨。网页的「先生成分镜」与「直接生成视频」仍是在线入口。
+任务轨迹中的秒数为从流水线启动到进入各阶段的时间。失败后可创建独立重试任务。
 
 
-## 第二条演示（通用性验证）
+## 视频预设与工作流
 
-物理主题 v-t 图像面积=位移，复用同一流水线，仅新增分镜与
-Manim `vt_graph` 模板：
+在工作台顶部选择样式，或在分镜编辑区为新版本选择样式。命令行使用 `--preset paper` 等选项。
+- classic 经典深蓝，默认展示全页推导并高亮当前行。
+- paper 方格讲义，左对齐扉页、蓝黑正文和红色批注。
+- chalk 黑板课堂，按讲解顺序揭示公式，保留已经讲过的步骤。
+- focus 聚焦推导，只显示正在讲的公式与步骤序号。
 
-```powershell
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\physics-vt\storyboard.json --tts bailian --out output\demo-physics-vt-voiced.mp4
-```
+预设影响 HTML 排版、Manim 图形配色和字幕。切换样式单独缓存画面，讲稿不变可复用配音。
+手动运行同一分镜的多个版本时应指定不同的 --out 文件名。
 
-## 脚本生成：知识点 → 自动分镜 → 成片（2026-12-31）
+项目采用由 Python 编排的工作流。在线生成时，模型从受支持的模板中规划分镜，
+根据结构校验、时长和数学审核结果进行有限轮次的修正。工具调用顺序、预算和退出条件由程序控制。
+离线样例从已保存的分镜开始，不调用生成或审查模型。
 
-给一个知识点主题，百炼 LLM（默认 `qwen-flash`，OpenAI 兼容接口）按真实
-模板约束生成 storyboard JSON，过分镜校验 + KaTeX 公式校验（不合格把错误
-回喂重试，最多 2 次），然后走同一条流水线出真声成片：
+## 导演 Agent 与 MCP
 
-```powershell
-. D:\Projects\EduVideoAgent\scripts\env.ps1
-# 全自动：生成分镜（存 examples\auto-geometric-series\）并渲染真声成片
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --topic "等比数列求和公式推导" --slug auto-geometric-series --out output\demo-auto-geometric-series-voiced.mp4
-# 只生成分镜不渲染：加 --generate-only；可选 --subject 学科、--duration 目标秒数、--llm-model
-```
+工作台勾选「导演 Agent · MCP」，按需输入受众和教学偏好。未勾选时使用原有固定工作流。
+勾选后选择「运行离线演示」可以零模型费用验证 MCP 调用。离线模式按规则选预设，读取现成分镜和本地语音。
+选择「先生成分镜」或「直接生成视频」会向百炼发送教学需求，在线模型按 Function Calling 格式选择工具，
+涉及多次付费调用。编辑已有分镜始终走人工确认流程，不会自动重新规划。
 
-- Manim 模板有 parabola / vt_graph / function_graph / geometry_triangle / geometry_circle，
-  主题不匹配时模型只能用 HTML 模板，
-  prompt 明令禁止编造模板名，校验器兜底拦截。
-- 费用与 TTS 共用累计 1 元硬上限账本 `output/tts-usage.json`；LLM 按
-  token 保守估算（输入 0.3 元/百万、输出 3 元/百万，约公示价 2 倍，
-  实际以账单为准），超限调用前拒绝。生成结果按主题哈希缓存，
-  重复主题不重复调用。Key 只读环境变量 `BAILIAN_API_KEY`。
-- 质量边界：校验器保证格式与 KaTeX 可渲染；数学正确性另有 LLM 自检
-  （见下），仍建议人工抽查。
-- 批1改进（2026-12-31，只加功能、统一验证前未出新片）：
-  ①时长自动控制——生成后按讲稿估算时长，偏离目标（--duration，
-  默认 80 秒）超 ±20% 时回喂 LLM 扩写/压缩，最多 2 轮；
-  ②讲稿数字转中文读法——TTS 合成前把 1/2、50%、x²、q≠1 等转成
-  可朗读文本（app/textnorm.py），字幕保持原文；
-  ③数学自检——生成后 LLM 审校推导正确性/条件完整性/latex 与讲稿
-  一致性，有问题回喂修正最多 1 轮并复检，结论存分镜同目录
-  review.json，费用计入共享 1 元硬上限账本。
+客户端在 app/director.py，任务专用服务在 app/director_tools.py，使用官方 MCP Python SDK 的 stdio 传输，
+无需开放端口。安装项目依赖时使用 requirements-p0.lock.txt。工具由客户端按当前状态筛选，并在服务端再次校验。
+调用 plan_lesson 选择预设与学习目标，write_storyboard 生成分镜，inspect_storyboard 检查公式与时长，
+render_video 调用本地流水线，evaluate_video 提供时长和审核反馈，finish 交付已评估版本或草稿。
+模型可以根据时长偏差选择重写，或在评估后更换风格并重做，再选择已评估候选之一。
+每个任务最多 10 次工具调用、2 次分镜生成和 2 次渲染。每次生成内部仍可能发生有限的模型审校与重试。
+工具参数不接受路径、命令或密钥。图像语义检索和付费视觉质检只能通过用户选项开启。
 
-## 批2改进（2026-12-31，只加功能、统一验证前未出新片）
+任务目录中的 director.json 记录工具状态、公开教学目标、时间、决策模型估算费用和结果摘要。
+决策费用不含配音和其他模型费用，累计费用以共享账本为准。候选分镜和渲染记录保存在 take-N 下。
+排错可查看 run.log、mcp.log 和 pipeline.log。模型异常不会静默切换至付费的固定流水线。
 
-- Manim 模板参数化：分镜 manim 场景可带可选 `params`（旧分镜不写
-  用默认值，效果不变）。parabola：`a/b/c` 系数（a≠0）与
-  `show_roots/show_vertex/show_equation/show_ticks` 开关；vt_graph：
-  `v0/v/t`（v≠v0）与 `show_labels/show_area_label/show_equation/
-  show_shading` 开关。校验器按模板校验参数名/类型/范围，脚本生成
-  prompt 同步告知可用参数，数值须与讲稿一致。
-- 竖屏选项：`--aspect 9:16` 输出 1080×1920（默认 16:9 1920×1080；
-  分镜 JSON 也可写 `"aspect": "9:16"`）。HTML 模板布局、Manim 画布、
-  字幕样式（字号/边距）、合成编码均随 aspect 适配：
+坐标图默认显示数字与原点，按可用空间选择刻度间距。支持 show_ticks 的模板可在手写分镜中显式关闭。
 
-```powershell
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli examples\quadratic\storyboard.json --aspect 9:16 --out output\demo-quadratic-portrait.mp4
-```
+## 讲稿与剪辑工作台
 
-## 批3：VLM 审图与 ASR（接口已实现，真调用待统一验证）
+- 导入讲稿后检查分镜，确认后可静音预览或使用缓存配音。缓存缺失的句子会静音。公式行用「【公式】(x-3)^2+(y-2)^2=25｜代入圆心和半径。」的格式。
+- 先登记无字幕 MP4 空镜并填写标签，再导入讲稿。系统按标签匹配候选片段，允许手动替换。上传上限为 250 MB、20 分钟。原片及分析结果保存在本地，注意磁盘占用。
+- 剪辑页先分析停顿，勾选区间并确认后导出新片和剪辑清单。口头禅与相邻重复句检测依赖转写，使用规则判断，建议人工复核。
+- 讲义检索限单份 TXT 或 Markdown，使用 BM25。在线生成时命中的片段会发送给模型。视觉打标、语音识别和在线生成可能收费。
+- 在项目环境执行 python -m scripts.evaluate_studio 可汇总本地报告至 output/evaluation.json。题库含 50 题。增加 --online --limit 1 会对一道题运行两版提示词并记录结果，可能产生费用。题库数量不代表实测数量。
 
-- 成片审图（默认关，收费）：`--review` 按场景抽帧（FFmpeg 本地零成本），
-  缩图后送百炼 `qwen3-vl-plus` 结构化检查溢出/乱码/字幕遮挡/图文一致，
-  结果写工作目录 `review-frames.json`；图片哈希缓存，费用进共享 1 元硬上限
-  账本（kind=vlm_review）。实现 `app/vision_review.py`
-  （VisionProvider + FakeVisionProvider）。
-- ASR 转写（收费）：`--asr 音频文件 [--asr-out 结果.srt]`，带时间戳分句。
-  本地文件走 SDK 流式识别 `paraformer-realtime-v2`（FFmpeg 解码 16k 单声道
-  分片喂帧）；`paraformer-v2` 文件转写 API 只收公网 URL，本地路径用不了，
-  已实现 `transcribe_url()` 留给已托管素材。音频哈希缓存，费用按秒估算进
-  共享账本（kind=asr）。实现 `app/asr_bailian.py`。
-  边界：自产脚本+TTS 字幕不用 ASR（分句时长对齐更准免费），ASR 只处理
-  真人口播/现成素材。
-- 两项均为接口+mock 测试落地，未真调用收费 API，统一验证时再开。
+## 导演技能
 
-## 批4：向量素材库、更多 Manim 模板、网页界面（只加功能，统一验证）
+勾选「导演 Agent · MCP」，展开「教学技能」。数学教学、公式推导、坐标绘图支持自动、启用或禁用。选项随任务保存，重试沿用原设置。分镜设计为必需技能，成片任务还需要质检。普通工作流不加载技能。
 
-- 向量素材匹配 `app/materials.py`：素材登记（路径/类型/描述/标签）进
-  SQLite `data/materials.db`（不入库），描述经百炼 `qwen3.7-text-embedding-flash`
-  向量化，文本查询余弦相似度 top-k 检索；费用进共享 1 元账本
-  （kind=embedding），内容哈希缓存，`--embedding fake` 为零成本确定性
-  伪向量。本批只做素材库与检索，分镜引用素材留后续。
+技能目录位于 skills/catalog.json，按主题和学科匹配后读取对应 SKILL.md。在线导演可通过 plan_lesson 的 extra_skills 补选未禁用的技能。技能只提供文本指令和检查建议，工具范围与任务权限取交集。离线模式复用既有分镜，不重新生成脚本。任务目录 director.json 记录选择来源和各步关联技能，同一工具可能有多个关联技能，耗时和失败计数不能跨技能相加。
 
-```powershell
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-add 素材.png --desc "抛物线开口向上的示意图" --tags 数学,二次函数
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-search "二次函数图像" --top-k 5
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --material-list
-```
+## 图片与视频混合检索
 
-- Manim 新模板：`function_graph` 通用函数图像（func_type 白名单
-  sin/cos/tan/exp/log/sqrt/poly，amplitude/frequency/phase/offset/
-  coeffs/x_min/x_max 参数，白名单解析禁止任意代码执行）与
-  `geometry_triangle` 三角形（顶点坐标参数，边长/角度/直角标记标注）、`geometry_circle` 圆（圆心/半径参数，圆心点、半径线与方程标注；圆主题禁用三角形冒充）。
-  注册表、校验器、脚本生成 prompt 已同步。
-- 网页界面（FastAPI 单页，无前端构建）：输入知识点/学科/时长/画幅提交
-  生成任务，后台线程跑现有流水线，任务状态轮询、成片在线播放、
-  费用账本展示。默认只监听本机：
+1. 工作台的素材页点击「同步本地图片库」。读取 data/materials.db 中项目内的 JPG、PNG、WebP，生成本地 16:9 副本。原库只读，重复内容去重。同步会重建可用图片清单。替换或移除源记录后重新同步，旧图退出新检索，历史分镜仍可读取副本。原库文件缺失时保留上次清单。视频沿用切镜时抽取的中间帧。自带字幕的图片也会保留字幕。
+2. 默认可直接按本地标签检索、换镜、导出。需要视觉检索时点击「建立多模态索引」并确认。未缓存的图片、视频代表帧、标签及描述会发给百炼 qwen3-vl-embedding，计入共享预算。更改素材后重新建索引。缓存按模型、输入类型与内容哈希存放在 output/studio/multimodal.sqlite3，查询向量也会缓存。
+3. 输入讲稿点击「混合检索」，或在讲稿页勾选混合检索并确认逐句发送。每条未缓存查询可能收费。仅对讲解镜头选材，公式与 Manim 动画保持原样。预览时可手动更换或清空。普通主题生成沿用原图片检索流程。
+4. 图片与视频统一按视觉余弦 55%、描述余弦 30%、标签匹配 15% 排序，返回前五。无标签命中且两种相似度均低于 0.35 时过滤。这些是初始参数，尚未用真实召回数据校准。旧文本向量保留，避免跨模型直接比较。模型错误时可关闭混合检索继续本地选材。
 
-```powershell
-. D:\Projects\EduVideoAgent\scripts\env.ps1
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
-# 浏览器打开 http://127.0.0.1:8765
-```
+[百炼多模态向量接口文档](https://help.aliyun.com/zh/model-studio/multimodal-embedding-api-reference)
 
-## 批5：ComfyUI 生图接入（只加功能，未真生图）
+## 工作台任务和费用
 
-- `app/comfyui_client.py`：ComfyUI HTTP API 客户端（默认
-  `http://127.0.0.1:8188`，可用 `COMFYUI_BASE_URL`/`--comfyui-url` 改）：
-  健康检查（`/system_stats`）→ 提交 SDXL Turbo 文生图 workflow
-  （提示词/负面提示词/宽高/步数/seed）→ 轮询 `/history` → 下载到
-  `output/materials/` 并登记进批4素材库（描述=提示词，标签
-  comfyui/generated）。`FakeComfyClient` 供测试/离线。
-- 边界：真实生图须 tony 明确点头；服务未启动时只报错并给出手动启动
-  命令，不擅自启动。`--comfyui-start` 显式开关才启动（默认关，隐藏
-  窗口、只监听 127.0.0.1）。GPU 串行：生图持 `output/.gpu.lock`
-  文件锁，8GB 显存不与 Manim/渲染并发（渲染侧尚未取锁，属已知缺口）。
-- 分镜引用配图留后续；本批只生成+登记素材。SDXL Turbo 许可证未核验，
-  商用前单独确认。
+使用默认 Uvicorn lifespan、单进程运行。同一个输出目录只允许一个工作台持有 SQLite 工作锁。应用启动并取得锁后才将上次遗留的排队或运行任务标记为中断。退出时会等待队列完成。不要禁用 lifespan 或对同一目录启动多 worker。
 
-```powershell
-# 需先手动启动 ComfyUI 且经 tony 同意真生图；--embedding fake 零成本登记
-D:\Projects\EduVideoAgent\.venv\Scripts\python.exe -m app.cli --image-gen "clean flat illustration of a parabola, textbook style" --image-size 1024x576 --embedding fake
-```
+混合讲稿入队后才开始检索。重试会创建新任务，复用已缓存的向量。新任务显示各服务估算费用和待核对预留。历史无归属记录只计入累计账本。CLI 报告的 tts_estimated_cny 只计本次渲染的配音，导演多版费用在任务页合计。URL 转写需提供已核实的 duration_seconds。
+
+1 元是共享估算预算，最终扣费以平台账单为准。实际用量超过预留时显示警告，调用结果不明时保留预留。用 python -m app.cli --pending 查看，核账后按 --settle、--charged、--reference 参数结算，预留至少满 30 分钟。不要将密钥写入凭据说明。
+
+## 剪辑和检索注意事项
+
+- 导出 SRT 时只保留完整落在保留区间内的词。若切点穿过单词或只有句级转写，检查 edl.json 的 subtitle_review。无法确定文字的片段显示“[字幕待校对]”。历史转写缺少词级数据时也使用此策略。
+- 讲义支持中文单字查询，素材单字标签采用学科词表。导演规则优先考虑显式学科，受众说明仍用于导演规划。手动启用与禁用优先于自动路由。
+- 素材检索按模型与向量维数隔离。图文索引每次最多批量读取 400 个键，重复检索按文件路径、大小和修改时间缓存内容摘要。替换图片后先同步，再更新索引。
+
+## 导演规划、记忆和复检
+
+- 在线导演可给出 2 至 5 个教学环节，提纲会传入分镜生成。离线演示从既有分镜提取标题。首次规划参数被工具拒绝时允许重新规划一次，分镜检查失败可在剩余调用次数内重写一次。已有评估记录时，后续工具失败可回退已评估成片。预算不足、连接中断等异常不盲目重试，评估完成不代表质检通过。
+- 教学技能面板可显式保存受众、风格和技能模式，也可从导演成片沿用设置。偏好写入当前站点的浏览器本地存储，可清除。不会自动保存讲稿、密钥或收费选项。清除偏好不删除历史任务。在线任务会将当前生效的教学偏好用于规划。
+- 可选语义路由将主题和学科与候选技能描述做文本向量匹配，初始阈值 0.72，最多补选两个。阈值未经线上评测。禁用的技能不参与。云端请求按原共享账本估算，离线演示跳过向量调用。
+- 开启视觉审核后可选多帧检查。每幕默认取末帧附近，开启后对不短于 0.9 秒的场景加取前段和中段。CLI 使用 --repair-review --multi-frame。仅自动修复单纯的字幕遮挡，所有目标采样点复检通过且时长差不超过 0.1 秒才采用候选版本。多帧检查、复检和重做均可能增加费用。
+
+## 评测与可观测性
+
+工作台「数据统计」页进入时加载一次评测详情，可手动刷新。选择任务查看时间线。接口为 GET /api/metrics 和 GET /api/jobs/{job_id}/trace。阶段耗时按同一执行编号到下一阶段的间隔计算。工具、模型和阶段存在嵌套，不可直接相加。旧任务缺少时间戳或费用归属时只展示已有记录。费用按共享账本统计，预留不计入已结算金额。Token 只累计已上报值，TTS、ASR 等服务可能没有此项。
+
+- 技能选择率的分母是已有技能轨迹且已结束的导演任务。关联任务完成率不衡量独立技能的教学效果。字幕遮挡修复采纳率为复检通过且采用的幕数除以报告中记录的尝试幕数。导演任务逐版计数，不重复计算最终报告副本。
+- 运行 python -m scripts.evaluate_studio 会生成 output/evaluation.json。eval/retrieval.json 含固定的查询、文档与相关性标注。Recall@K 对每个有答案的查询计算前 K 条命中的相关文档占比，再取平均。MRR@3 计算首个相关结果的倒数排名均值，前三未命中计零。无答案查询单独统计拒答率。小样本用于回归，不代表线上准确率。
+- 只有显式传入 --online 才会发起付费 Prompt 实验。--limit 控制题数，每题对照 baseline 和 fewshot，按学科轮流取题、交替执行顺序。原始记录保存在 output/experiments/实验编号/results.jsonl，汇总为 summary.json。普通失败计入通过率分母，预算或权限阻断的未完成配对单独列出。时长偏差仅比较双方有效的分镜估算。费用来自本次实验任务的结算，未确认部分单列。看板读取最近一份实验汇总。
+
+## 本机访问、取消与缓存
+
+- 默认在 127.0.0.1 或 localhost 使用。不要对外发布或通过转发代理开放此服务。若多人共用电脑，请在启动进程的环境中设置独立的 EDU_ACCESS_TOKEN，重启服务后浏览器以用户名 edu 和该口令登录。未设置时不要求登录。这是本机共享口令，所有已登录者可查看相同的任务与素材。不要使用模型密钥充当口令。
+- 工作台仅接受本机来源，写请求检查浏览器 Origin。普通请求体上限 2 MiB，MP4 上限 250 MiB，需有 ftyp 文件头、单视频轨、最长 20 分钟。时长、轨道和画幅由 FFprobe 复核。
+- 在任务记录中可取消排队和运行任务。Windows 工作台通过 Job Object 统一回收生成进程树。已经在发送的模型请求可能完成并计费，讲稿检索在句间响应取消。取消不会删除原片和任务目录。独立的素材分析、原片剪辑不在生成队列中。
+- 数据统计展示可重建的分镜缓存占用。默认只预估，不删除。配置启动环境变量 EDU_SCENE_CACHE_MB 为正整数后，工作台启动时按写入时间清理 output/scene-cache 下最旧的完整分镜缓存，直到满足目标。不要与独立 CLI 同时清理。未完成的缓存、原始上传、成片及配音缓存不属于此范围。
+- output/operations.jsonl 按大小轮转，记录请求编号、路由模板、状态与耗时，另有任务状态事件。响应头 X-Request-ID 用于定位异常。工作台错误信息和主进程输出过滤常见密钥。任务目录、历史日志及第三方工具日志仍按私有资料管理，不要直接发布。
+
+## 离线成片验收
+
+在 PowerShell 中运行 `. ./scripts/env.ps1` 后执行 `& ./.venv/Scripts/python.exe -m scripts.acceptance`。脚本按所在目录定位项目，工具默认放在项目的 `.tools`，共用工具时可提前设置 `EDUVIDEO_TOOLS_DIR`。详见[验收范围和结果](docs/final-acceptance.md)。
