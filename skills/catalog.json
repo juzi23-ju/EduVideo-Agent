@@ -1,0 +1,49 @@
+{
+  "storyboard-design": {
+    "title": "分镜设计",
+    "description": "安排节奏、镜头与学习目标",
+    "tools": [
+      "plan_lesson",
+      "write_storyboard",
+      "inspect_storyboard",
+      "render_video",
+      "finish"
+    ],
+    "pattern": ""
+  },
+  "math-teaching": {
+    "title": "数学教学",
+    "description": "区分条件、推理与结论",
+    "tools": [
+      "write_storyboard",
+      "inspect_storyboard"
+    ],
+    "pattern": "数学|函数|圆|几何|方程|数列|概率|导数|三角|代数|抛物线|面积|定理|积分|分数"
+  },
+  "formula-animation": {
+    "title": "公式推导",
+    "description": "按步骤展示公式变形",
+    "tools": [
+      "write_storyboard",
+      "inspect_storyboard"
+    ],
+    "pattern": "公式|推导|方程|函数|圆|数列|定理|计算|求解|等式|导数|抛物线"
+  },
+  "coordinate-plotting": {
+    "title": "坐标绘图",
+    "description": "匹配坐标图与函数参数",
+    "tools": [
+      "write_storyboard",
+      "inspect_storyboard"
+    ],
+    "pattern": "坐标|函数|圆|抛物线|图像|图象|斜率|速度时间"
+  },
+  "video-review": {
+    "title": "成片质检",
+    "description": "比较实际时长与视觉检查结果",
+    "tools": [
+      "evaluate_video"
+    ],
+    "pattern": ""
+  }
+}

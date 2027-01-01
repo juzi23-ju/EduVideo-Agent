@@ -26,9 +26,9 @@ def _png(path):
 
 # -- frame plan / extraction -------------------------------------------
 
-def test_scene_frame_plan_midpoints():
+def test_scene_frame_plan_final_step():
     plan = scene_frame_plan(TIMINGS)
-    assert [p["frame_at"] for p in plan] == [2.0, 9.0]
+    assert [p["frame_at"] for p in plan] == [3.85, 13.85]
 
 
 def test_extract_frames_commands(tmp_path):
@@ -37,8 +37,8 @@ def test_extract_frames_commands(tmp_path):
                             tmp_path / "frames", ffmpeg="ffmpeg",
                             runner=cmds.append)
     assert [f.name for f in frames] == ["s1.jpg", "s2.jpg"]
-    assert cmds[0][:4] == ["ffmpeg", "-y", "-ss", "2.000"]
-    assert cmds[1][3] == "9.000"
+    assert cmds[0][:4] == ["ffmpeg", "-y", "-ss", "3.850"]
+    assert cmds[1][3] == "13.850"
 
 
 # -- verdict parsing ----------------------------------------------------
