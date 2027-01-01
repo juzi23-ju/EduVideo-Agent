@@ -23,3 +23,14 @@ smoke/*.db
 output/
 *.srt
 data/materials.db
+
+# Local-only notes, generated artifacts and service state
+/docs/interview-*
+/演示包/
+/docs/code-audit.md
+/examples/*/review.json
+/examples/auto-circle-equation/
+.env.*
+!.env.example
+*.sqlite3*
+logs/
