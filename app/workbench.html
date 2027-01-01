@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EduVideo Agent</title>
+<style>
+:root{--ink:#192e32;--muted:#536b70;--border:#dae3df;--green:#006b5a;--paper:#f1f5f2}
+*{box-sizing:border-box}
+body{margin:0 auto;background:var(--paper);color:var(--ink);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;max-width:1280px;padding:0 clamp(16px,4vw,60px) 64px}
+header,.row,.toolbar,.brand,.jobhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.jobhead,.toolbar{justify-content:space-between}
+header{padding:22px 0;border-bottom:1px solid var(--border)}
+.brand{font-size:21px;font-weight:700;letter-spacing:-.5px}
+.logo{display:grid;place-content:center;width:36px;height:36px;background:#043c37;border-radius:12px;color:#c2f7a0;font-size:17px}
+nav{display:flex;gap:22px}a{color:var(--green);font-weight:600;text-decoration:none}a:hover{text-decoration:underline}
+h1{font-size:clamp(25px,3vw,36px);margin:0;letter-spacing:-1px}h3{font-size:19px;margin:0 0 12px}
+p,small,.meta{color:var(--muted)}small,.meta{font-size:13px}
+.toolbar{padding:26px 0 18px}
+.split{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:stretch}
+.card,.demo{min-width:0;background:white;border:1px solid var(--border);border-radius:18px;padding:clamp(18px,2.3vw,30px);margin-bottom:20px}
+.demo{background:linear-gradient(120deg,#073c39,#125550);color:white;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.demo small{color:#bfddd4}.demo h3{font-size:25px;margin:6px 0 0}
+.demo .tag{color:#d6ffb7;font-size:12px;font-weight:bold;letter-spacing:2px}
+.demo svg{width:100%;height:190px;margin:10px 0}
+.demo select{background:#124641;border-color:#58837a;color:white;flex:1;min-width:140px}
+.demo button{background:#c7f49e;color:#113a30;margin:0}
+label{display:block;font-size:14px;font-weight:500;margin:8px 0 5px}
+.row>label{flex:1;min-width:105px}
+input,textarea,select,button{font:inherit;border-radius:9px;min-width:0}
+input,select,textarea{padding:9px 12px;background:#f8faf9;border:1px solid #cddad7;color:var(--ink);width:100%;margin:4px 0}
+input[type=checkbox]{accent-color:var(--green);margin-right:6px}
+textarea{min-height:76px;resize:vertical}
+button{cursor:pointer;padding:10px 17px;background:var(--green);color:white;border:0;font-weight:600;margin:10px 6px 2px 0}
+button:hover{filter:brightness(1.1)}button:disabled{opacity:.6;cursor:wait}
+.secondary{color:var(--green);background:#e8f3ed}
+summary{cursor:pointer;color:var(--muted);font-size:14px;padding:10px 0}
+:focus-visible{outline:3px solid #e8ad4d;outline-offset:2px}
+#msg,#editMsg,#connection{color:#874500;overflow-wrap:anywhere}
+#jobs{max-height:560px;overflow:auto}
+section,.job{padding:17px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.job:last-child{padding-bottom:0}.jobhead strong{font-size:17px}
+.badge{font-size:13px;padding:3px 12px;color:#075946;background:#dcf4e7;border-radius:20px}
+.failed{background:#fff0e9;color:#983f20}.running{background:#e1edff;color:#1f5798}
+.track{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.track span{color:#315a50;background:#edf5f0;font-size:13px;border-radius:6px;padding:4px 9px}
+.track span.active{background:var(--green);color:white}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:12px 0;font-size:13px}
+.metrics>div{padding:10px 14px;border-radius:10px;background:#f5f8f6}
+progress{display:block;width:100%;height:8px;accent-color:var(--green);margin-top:6px}
+#videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:20px;font-size:13px;overflow-wrap:anywhere}
+video{display:block;width:100%;max-height:360px;margin-top:10px;border-radius:12px;background:#0b2224}
+#usage{font-size:14px;color:var(--muted)}
+@media(max-width:820px){.split{grid-template-columns:1fr;gap:0}.demo svg{height:145px}header{gap:10px}nav{gap:15px}.toolbar{padding:18px 0}}
+.styles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 22px}
+.styles label{display:block;cursor:pointer;margin:0}
+.styles input{position:absolute;opacity:0;width:1px;height:1px}
+.styles span{display:block;border-radius:12px;padding:13px 16px;background:#0f1b2d;color:#f2f5f9;border:2px solid transparent}
+.styles b{font-size:16px}.styles em{display:block;font-style:normal;font-size:13px}
+.styles input:checked+span{outline:3px solid #008e77;outline-offset:2px}
+.styles input:checked+span b:after{content:" ✓"}
+.styles input:focus-visible+span{outline:3px solid #de872e}
+.styles .paper{background:repeating-linear-gradient(#faf7ee,#faf7ee 12px,#dde3de 13px);color:#172e46}
+.styles .chalk{background:#103d35;color:#ffe484}
+.styles .focus{background:linear-gradient(110deg,#181632,#413569);color:#62f4d2}
+@media(max-width:680px){.styles{grid-template-columns:repeat(2,minmax(0,1fr))}.styles span{padding:11px}}
+[hidden]{display:none!important}
+#modeBar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+#modeBar button{margin:0}
+#assetsList{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:16px;margin-top:18px}
+#assetsList img,.shotPreview{width:100%;max-width:320px;border-radius:12px}
+#assetsList article{overflow-wrap:anywhere;font-size:14px}
+#scriptText{min-height:220px}
+.cut{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding:7px 0}
+.cut input[type=number]{width:105px}
+input[type=checkbox]{width:auto}
+#editPanel video{max-width:100%}
+#editPanel a{margin-right:18px}
+.notice{color:#8a4706;white-space:pre-wrap}
+#studioStats{margin-bottom:22px}
+#statsPanel h3{margin-top:24px}
+#statsPanel h3:first-child{margin-top:0}
+#statsPanel table{width:100%;font-size:13px;border-collapse:collapse}
+#statsPanel td,#statsPanel th{padding:9px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+#statsPanel th{color:var(--muted);font-weight:600}
+#statsPanel .scroll{overflow:auto;max-height:380px}
+#statsPanel progress{width:75px;margin-right:8px;accent-color:var(--green)}
+#tracePick{max-width:100%;min-width:0}
+#traceTable{max-height:560px}
+#traceTable td:nth-child(n+7){white-space:normal;min-width:110px;max-width:270px;overflow-wrap:anywhere}
+#statsPanel{min-width:0;overflow-wrap:anywhere}
+</style></head><body>
+<header><div class="brand"><span class="logo" aria-hidden="true">▶</span>EduVideo Agent</div>
+<nav><a href="#create">新建视频</a><a href="#tasks">任务记录</a><a href="#library">成片库</a></nav></header>
+<div class="toolbar"><h1>教学视频工作台</h1><div id="usage">读取费用账本…</div></div>
+<div role="status" id="connection"></div>
+<div id="modeBar">
+<button data-pane="lesson">知识点出片</button><button class="secondary" data-pane="script">讲稿出片</button>
+<button class="secondary" data-pane="assets">空镜素材</button><button class="secondary" data-pane="edit">智能剪辑</button>
+<button class="secondary" data-pane="stats">数据统计</button>
+</div>
+<div id="directorPanel" class="card" style="padding:14px 22px">
+<div class="row">
+<label><input type="checkbox" id="director" style="width:auto"> <b>导演 Agent · MCP</b></label>
+<label>面向人群与教学偏好<input id="audience" maxlength="80" placeholder="如：初二学生，考前复习" disabled></label>
+</div>
+<details id="skillPanel" hidden><summary>教学技能 · 按任务自动组合</summary>
+<small>默认仅对本次任务生效。草稿不执行成片质检，离线演示沿用已有分镜。</small>
+<div id="skillList">加载中…</div>
+<label><input type="checkbox" id="skillSemantic"> 在线用语义向量补选技能（发送主题与学科，可能收费）</label>
+<label>导演风格偏好<select id="preferredPreset">
+<option value="">按任务自动选择</option><option value="classic">经典深蓝</option><option value="paper">方格讲义</option>
+<option value="chalk">黑板课堂</option><option value="focus">聚焦推导</option></select></label>
+<button type="button" class="secondary" id="rememberPrefs">记住教学偏好</button>
+<button type="button" class="secondary" id="forgetPrefs">清除记忆</button>
+<small id="prefStatus">仅在此浏览器保存受众说明、风格和技能选项，不保存收费开关。</small>
+</details>
+<small id="modeNote">当前为固定工作流，手动选择视频预设。</small></div>
+<div id="presetPanel"><h3>视频预设 <small>适用于新建视频和离线演示</small></h3>
+<div class="styles" role="radiogroup" aria-label="视频预设">
+<label><input type="radio" name="preset" value="classic" checked><span><b>经典深蓝</b><em>全页推导 · 高亮当前步</em></span></label>
+<label><input type="radio" name="preset" value="paper"><span class="paper"><b>方格讲义</b><em>浅色纸面 · 批注式强调</em></span></label>
+<label><input type="radio" name="preset" value="chalk"><span class="chalk"><b>黑板课堂</b><em>保留前文 · 逐行揭示</em></span></label>
+<label><input type="radio" name="preset" value="focus"><span class="focus"><b>聚焦推导</b><em>单步放大 · 标注进度</em></span></label>
+</div>
+</div>
+<div class="card" id="scriptPanel" hidden>
+<h3>讲稿拆分与标记</h3>
+<p>每句生成一幕，可用【提问】【关键条件】【易错点】【例题】【总结】指定类型。公式行用竖线分开公式与讲稿。</p>
+<div class="row"><label>视频标题<input id="scriptTitle" maxlength="36" placeholder="如：自由落体"></label>
+<label>画幅<select id="scriptAspect"><option>16:9</option><option>9:16</option></select></label></div>
+<label>原始讲稿<textarea id="scriptText" maxlength="6000" placeholder="粘贴讲稿，或载入示例。"></textarea></label>
+<input id="scriptFile" aria-label="导入 UTF-8 文本讲稿" type="file" accept=".txt,.md">
+<label><input id="useShots" type="checkbox" checked> 按本地标签匹配图片和空镜，确认前可手动替换</label>
+<label><input id="useHybrid" type="checkbox"> 改用混合检索（先建索引，逐句发送讲解文本至百炼，可能收费）</label>
+<button id="splitScript">拆分并校对</button><button class="secondary" id="exampleScript">自由落体示例</button><button class="secondary" id="sweepScript">二次函数动画示例</button>
+<div class="notice" id="scriptMsg" role="status"></div></div>
+<div class="card" id="assetsPanel" hidden><h3>图片与空镜素材库</h3>
+<small>导入 MP4，自动切镜、抽帧、标注明暗与色调。每段最多提取 12 秒，每个文件最多 12 段。限 250 MB 和 20 分钟。</small>
+<input type="file" id="assetFile" aria-label="选择素材" accept="video/mp4">
+<label>主题标签<input id="assetTags" placeholder="如：自由落体，小球，重力"></label>
+<label><input type="checkbox" id="assetVision"> 将关键帧发给云端视觉模型生成内容标签（可能收费）</label>
+<button id="indexAsset">分析并入库</button><div id="assetMsg" class="notice" role="status"></div>
+<button class="secondary" id="syncImages">同步本地图片库</button>
+<button class="secondary" id="indexVectors">建立多模态索引</button>
+<small>同步仅复制项目内已登记图片。建索引会把图片、视频代表帧和标签描述发送至百炼，可能收费。已有向量会复用。</small>
+<label>用讲稿检索素材<input id="shotQuery" placeholder="输入一段含素材标签的讲稿"></label>
+<button id="findShots" class="secondary">本地匹配</button><button id="hybridSearch">混合检索（云端，可能收费）</button>
+<div id="assetsList"></div></div>
+<div id="editPanel" class="card" hidden><h3>原片精剪</h3>
+<small>选择带音轨的 MP4 检测长停顿。无音轨视频可手动指定删除区间。限 250 MB 和 20 分钟，原片保存在本地。</small>
+<input type="file" id="editFile" aria-label="选择原片" accept="video/mp4">
+<label><input type="checkbox" id="editAsr"> 将音频发给云端 ASR，检查连续重复句、口头禅并导出字幕（可能收费）</label>
+<button id="analyze">分析时间轴</button><div class="notice" id="cutMsg" role="status"></div>
+<div id="timeline" hidden><div class="split"><div>原片<video id="original" controls></video></div><div>导出预览<video id="edited" controls></video></div></div>
+<div id="cutInfo"></div><div id="cuts"></div>
+<button class="secondary" id="newCut">添加删除区间</button>
+<small>单位为秒，只删除勾选的区间。重叠部分只处理一次。</small>
+<label><input type="checkbox" id="cutConfirm"> 已核对所有选中区间，保留原片并导出新版本</label>
+<button id="exportCut">导出精剪版</button><div id="downloads"></div></div></div>
+<div id="statsPanel" class="card" hidden><h3>生成任务统计</h3><div id="studioStats" class="metrics"></div>
+<small>仅统计此工作台记录的生成任务。草稿、静音预览和有声成片分开计数，素材导入与原片精剪不计入。单次调用失败不等同于整个任务失败。</small>
+<div class="toolbar"><h3>评测与调用记录</h3><button class="secondary" id="reloadMetrics">刷新统计</button></div>
+<div id="metricsStatus" role="status"></div>
+<div id="cacheStatus" class="meta"></div>
+<div id="evalOverview" class="metrics"></div>
+<h3>服务用量</h3><small>共享账本全部结算记录，含非工作台调用。Token 仅统计平台已返回的用量，缺失值不计作零。</small>
+<div id="usageTable" class="scroll"></div>
+<h3>技能使用</h3><small>选择率按有技能轨迹的已结束导演任务计算。关联步骤可能共享，完成率不代表技能独立贡献。</small>
+<div id="skillTable" class="scroll"></div>
+<h3>检索基准</h3><small>固定离线标注集，评估 BM25 讲义和本地素材标签检索。未评估云端图文向量。</small>
+<div id="retrievalTable" class="scroll"></div><details><summary>查看每题的期望与返回结果</summary><div id="caseTable" class="scroll"></div></details>
+<h3>Prompt 对照实验</h3><div id="abStatus"></div><div id="abTable" class="scroll"></div><div id="subjectTable" class="scroll"></div>
+<h3>单任务调用链</h3><select id="tracePick" aria-label="选择任务"></select>
+<div id="traceInfo"></div><div id="traceTable" class="scroll"></div>
+</div>
+<div class="split" id="create">
+<div class="card">
+<h3>从知识点开始</h3>
+<label for="topic">知识点</label><input id="topic" maxlength="200" placeholder="如：勾股定理的证明">
+<div class="row"><label>学科<input id="subject" maxlength="50" placeholder="选填"></label>
+<label>时长（秒）<input id="duration" type="number" value="80" min="30" max="300"></label>
+<label>画幅<select id="aspect"><option>16:9</option><option>9:16</option></select></label></div>
+<details><summary>本地讲义检索 · TXT / Markdown</summary>
+<label>选择讲义<input type="file" id="notesFile" accept=".txt,.md"></label>
+<button class="secondary" id="searchNotes">预览引用段落</button><div id="notesMsg" class="notice"></div>
+<div id="noteResults"></div>
+<label><input type="checkbox" id="useNotes"> 在线生成时发送命中的最多三段给编剧模型，并保存出处</label>
+</details>
+<details><summary>配图与自动审图</summary>
+<label><input type="checkbox" id="images" style="width:auto"> 匹配本地背景图</label>
+<label><input type="checkbox" id="semantic" style="width:auto"> 标签未命中时尝试语义配图（可能收费）</label>
+<label><input type="checkbox" id="vision" style="width:auto"> 逐幕审图并尝试修复字幕遮挡（可能收费）</label>
+<label><input id="multiFrame" type="checkbox" disabled> 多帧检查（每幕最多 3 帧，修复后可能再次收费）</label>
+</details><button onclick="submitJob(true,this)">先生成分镜</button>
+<button class="secondary" onclick="submitJob(false,this)">直接生成视频</button>
+<p><small>生成分镜将调用模型，直接出片还会使用真声配音，均可能产生费用。</small></p>
+</div>
+<div class="demo">
+<div><div class="tag">离线演示　/　本地渲染</div><h3 id="sampleTitle">圆的方程</h3>
+<small>使用已保存的分镜和配音，缓存不完整时生成静音版。</small></div>
+<svg viewBox="0 0 440 180" aria-hidden="true">
+<defs><pattern id="grid" x="82" y="120" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0V15" fill="none" stroke="#8dd8b5" opacity=".25"/></pattern></defs>
+<rect width="440" height="180" fill="url(#grid)" rx="12"/>
+<path d="M15 120H424m-7 -4 7 4 -7 4M82 170V10m-4 7 4 -7 4 7" fill="none" stroke="#afd9cf"/>
+<g id="circle"><circle cx="127" cy="90" r="75" fill="#c8ffaf" fill-opacity=".07" stroke="#c8ffaf" stroke-width="2.5"/>
+<path d="M82 90H127V120" stroke="#b6e1d5" stroke-dasharray="4 4" fill="none"/>
+<path d="M127 90L172 30" stroke="#ffca79" stroke-width="2"/><circle cx="127" cy="90" r="4" fill="#ffca79"/>
+<text x="133" y="109" fill="white">C (3, 2)</text><text x="242" y="90" fill="#e5ffd5" font-family="Georgia" font-size="19">(x − 3)² + (y − 2)² = 25</text></g>
+<g id="physics" visibility="hidden"><path d="M82 94L320 28V120H82Z" fill="#c8ffaf" fill-opacity=".2" stroke="#c8ffaf" stroke-width="2"/><text x="127" y="110" fill="white">面积 = 位移</text><text x="62" y="24" fill="white">v</text><text x="420" y="156" fill="white">t</text></g>
+<g id="series" visibility="hidden"><path d="M110 120V108H138V120M161 120V96H189V120M212 120V72H240V120M263 120V24H291V120" fill="#c8ffaf"/><text x="310" y="74" fill="white">q = 2</text></g>
+</svg>
+<div class="row"><select id="sample" aria-label="演示主题"><option value="circle">圆的方程</option><option value="physics">速度与时间图像</option><option value="series">等比数列求和</option></select>
+<button id="offline" onclick="send({demo:byId('sample').value},this)">运行离线演示</button></div>
+</div></div>
+<div id="msg" role="status"></div>
+<div class="card" id="editor" hidden>
+<h3>分镜校对</h3>
+<small>修改后将创建新版本，原任务保留。编辑稿仅做规则校验，请人工核对公式与讲稿。</small>
+<label>本次出片预设<select id="editPreset">
+<option value="classic">经典深蓝</option><option value="paper">方格讲义</option>
+<option value="chalk">黑板课堂</option><option value="focus">聚焦推导</option></select></label>
+<div id="fields"></div>
+<label><input type="checkbox" id="confirm" style="width:auto"> 已核对内容并确认出片</label>
+<label><input type="checkbox" id="editSemantic" style="width:auto"> 真声出片时尝试语义配图（可能收费）</label>
+<label><input type="checkbox" id="editVision" style="width:auto"> 真声出片时审图并尝试修复（可能收费）</label>
+<label><input id="editMultiFrame" type="checkbox" disabled> 多帧检查（每幕最多 3 帧，复检另计）</label>
+<button onclick="renderEdit(true)">静音预览</button>
+<button class="secondary" onclick="renderEdit(true,true)">缓存配音预览（缺失则静音）</button>
+<button class="secondary" onclick="renderEdit(false)">真声出片（可能收费）</button>
+<button class="secondary" onclick="document.getElementById('editor').hidden=true">关闭</button>
+<div id="editMsg" role="status"></div></div>
+<div class="card" id="tasks"><h3>任务记录</h3><div id="jobs">加载中…</div></div>
+<div class="card" id="library"><h3>成片库</h3><div id="videos">加载中…</div></div>
+
+<script>
+const byId=id=>document.getElementById(id);
+for(const [parent,child] of [['vision','multiFrame'],['editVision','editMultiFrame']]){
+  byId(parent).onchange=()=>{
+    byId(child).disabled=!byId(parent).checked;
+    if(byId(child).disabled)byId(child).checked=false;
+  };
+}
+const prefKey='edu.director.preferences.v1';
+const skillModes=()=>Object.fromEntries([...document.querySelectorAll('[data-skill]')].map(el=>[el.dataset.skill,el.value]));
+byId('rememberPrefs').onclick=()=>{
+  try{
+    localStorage.setItem(prefKey,JSON.stringify({audience:byId('audience').value,modes:skillModes(),preset:byId("preferredPreset").value}));
+    byId('prefStatus').textContent='已保存，下次打开本工作台自动填入。收费开关不会保存。';
+  }catch{byId('prefStatus').textContent='浏览器存储不可用，未保存。'}
+};
+byId('forgetPrefs').onclick=()=>{
+  try{localStorage.removeItem(prefKey)}
+  catch{byId('prefStatus').textContent='浏览器存储不可用，无法清除。';return}
+  byId('audience').value='';
+  byId('preferredPreset').value='';
+  document.querySelectorAll('[data-skill]').forEach(el=>el.value='auto');
+  byId('prefStatus').textContent='已清除本地教学偏好。';
+};
+fetch('/api/skills').then(r=>r.json()).then(catalog=>{
+  const list=byId('skillList');
+  list.replaceChildren();
+  for(const [key,item] of Object.entries(catalog)){
+    const label=document.createElement('label');
+    label.style.margin='10px 0';
+    label.textContent=item.title+' · '+item.description;
+    label.title=item.tools.join(' / ');
+    if(item.optional){
+      const mode=document.createElement('select');
+      mode.dataset.skill=key;
+      for(const [value,text] of [['auto','自动'],['on','启用'],['off','禁用']])
+        mode.add(new Option(text,value));
+      label.append(mode);
+    }else label.append('（必需）');
+    list.append(label);
+  }
+  try{
+    const pref=JSON.parse(localStorage.getItem(prefKey));
+    if(pref){
+      if(['classic','paper','chalk','focus'].includes(pref.preset))byId('preferredPreset').value=pref.preset;
+      if(!byId('audience').value && typeof pref.audience==='string')byId('audience').value=pref.audience.slice(0,80);
+      for(const el of list.querySelectorAll('[data-skill]')){
+        const value=pref.modes?.[el.dataset.skill];
+        if(['auto','on','off'].includes(value))el.value=value;
+      }
+      byId('prefStatus').textContent='已读取本地教学偏好，可修改或清除。';
+    }
+  }catch{byId('prefStatus').textContent='未能读取本地偏好，使用默认设置。'}
+}).catch(()=>byId('skillList').textContent='技能列表未加载，使用默认路由');
+byId('director').onchange=e=>{
+  const on=e.target.checked;
+  byId('skillPanel').hidden=!on;
+  byId('audience').disabled=!on;
+  document.querySelectorAll('input[name=preset]').forEach(r=>r.disabled=on);
+  document.querySelector('.styles').style.opacity=on?'.48':'1';
+  byId('modeNote').textContent=on?'自动选择预设。在线使用模型调用工具并可重做一次，可能增加费用。离线采用本地规则和已有分镜，均通过 MCP 执行。':'当前为固定工作流，手动选择视频预设。';
+};
+byId('sample').onchange=e=>{
+  byId('sampleTitle').textContent=e.target.selectedOptions[0].textContent;
+  for(const id of ['circle','physics','series'])
+    byId(id).setAttribute('visibility',id===e.target.value?'visible':'hidden');
+};
+async function submitJob(draft,button){
+  const body={draft,multi_frame:byId('multiFrame').checked,semantic:byId('semantic').checked,vision:byId('vision').checked,images:document.getElementById('images').checked,topic:document.getElementById('topic').value,
+    subject:document.getElementById('subject').value||null,
+    duration:parseInt(document.getElementById('duration').value||'80'),
+    aspect:document.getElementById('aspect').value};
+  if(byId('useNotes').checked){
+    const file=byId('notesFile').files[0];
+    if(!file||file.size>800000){byId('msg').textContent='请选择 20 万字以内的讲义';return}
+    body.use_notes=true;body.source=file.name;body.notes=await file.text();
+  }
+  await send(body,button);
+}
+async function send(body,button){
+  if(!body.retry){
+    body.director=byId('director').checked;
+    if(body.director){
+      body.skill_modes=skillModes();
+      body.preferred_preset=byId("preferredPreset").value;
+      body.skill_semantic=byId('skillSemantic').checked;
+    }
+    body.audience=body.director?byId('audience').value:'';
+  }
+  if(!body.retry)body.preset=document.querySelector('input[name=preset]:checked').value;
+  button.disabled=true;
+  try{
+    const r=await fetch('/api/jobs',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json();
+    byId('msg').textContent=r.ok?'已提交任务 '+d.id:String(d.detail||'提交失败');
+    if(r.ok){
+      byId('jobs').scrollTop=0;
+      byId('tasks').scrollIntoView({block:'nearest'});
+      await refresh();
+    }
+  }catch{byId('msg').textContent='连接中断，请先检查任务记录。'}
+  finally{button.disabled=false}
+}
+function line(parent,value){
+  const el=document.createElement('div');
+  el.textContent=value;
+  parent.append(el);
+}
+let parentId,readEdits;
+function field(box,name,value,multi=true){
+  const label=document.createElement('label');
+  label.textContent=name;
+  const input=document.createElement(multi?'textarea':'input');
+  input.value=value;
+  label.append(input);
+  box.append(label);
+  input.oninput=()=>{byId('confirm').checked=false};
+  return input;
+}
+async function edit(id,preset){
+  const r=await fetch('/api/jobs/'+id+'/storyboard');
+  const board=await r.json();
+  if(!r.ok){byId('msg').textContent=board.detail;return}
+  parentId=id;
+  byId('editPreset').value=preset||'classic';
+  byId('editSemantic').checked=byId('editVision').checked=false;
+  byId('editVision').onchange();
+  byId('confirm').checked=false;
+  byId('editMsg').textContent='';
+  const box=byId('fields');
+  box.replaceChildren();
+  const shots=board.scenes.some(sc=>sc.template==='narrative')?await getShots(''):[];
+  const scenes=board.scenes.map((scene,i)=>{
+    const section=document.createElement('section');
+    box.append(section);
+    line(section,(i+1)+' / '+board.scenes.length+' · '+scene.template);
+    if(scene.params)line(section,JSON.stringify(scene.params));
+    const title=field(section,'场景标题',scene.title,false);
+    let tag,clip;
+    if(scene.template==='narrative'){
+      tag=document.createElement('select');
+      tag.setAttribute('aria-label','讲解类型');
+      for(const t of ['讲解','提问','关键条件','易错点','重点','例题','概念','总结','动画'])tag.add(new Option(t,t));
+      tag.value=scene.kicker||'讲解';
+      clip=document.createElement('select');
+      clip.setAttribute('aria-label','对应空镜');
+      clip.add(new Option('不插入素材',''));
+      for(const s of shots)clip.add(new Option(s.tags.join(' / ')+' · '+(s.kind==='image'?'图片':s.start+'s')+' · '+s.id.slice(-7),s.id));
+      if(scene.shot&&!shots.some(s=>s.id===scene.shot))clip.add(new Option('原镜头',scene.shot));
+      clip.value=scene.shot||'';
+      const pic=document.createElement('img');
+      pic.className='shotPreview';
+      const show=()=>{pic.hidden=!clip.value;if(clip.value)pic.src='/api/studio/thumb/'+clip.value};
+      show();
+      tag.onchange=clip.onchange=()=>{show();byId('confirm').checked=false};
+      section.append(tag,clip,pic);
+      if(scene.match)line(section,'初次匹配依据 · '+scene.match.join('、'));
+    }
+    const reads=scene.steps.map((step,j)=>{
+      const props={};
+      for(const [key,name] of Object.entries({say:'讲稿',latex:'公式 LaTeX',text:'说明'})){
+        if(typeof step[key]==='string')props[key]=field(section,(j+1)+' · '+name,step[key]);
+      }
+      return ()=>Object.fromEntries(Object.entries(props).map(([k,v])=>[k,v.value]));
+    });
+    return ()=>({title:title.value,kicker:tag?.value,shot:clip?.value,steps:reads.map(read=>read())});
+  });
+  readEdits=()=>scenes.map(read=>read());
+  byId('editor').hidden=false;
+  byId('editor').scrollIntoView();
+}
+async function renderEdit(silent,local=false){
+  if(!byId('confirm').checked){byId('editMsg').textContent='请先确认内容';return}
+  byId('confirm').checked=false;
+  const r=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({parent:parentId,preset:byId("editPreset").value,fields:readEdits(),confirmed:true,silent,local,
+      multi_frame:!silent&&byId('editMultiFrame').checked,semantic:!silent&&byId('editSemantic').checked,vision:!silent&&byId('editVision').checked})});
+  const data=await r.json();
+  byId('editMsg').textContent=r.ok?'已提交新版本 '+data.id:data.detail;
+  refresh();
+}
+let lastJobs='',refreshId=0;
+async function refresh(){
+  const token=++refreshId;
+  try{
+
+  const [jobs,vids,u]=await Promise.all(['jobs','videos','usage'].map(async k=>
+    (await fetch('/api/'+k)).json()));
+  if(token!==refreshId)return;
+  byId('connection').textContent='';
+  displayStats(jobs);
+  const newJobs=JSON.stringify(jobs);
+  if(lastJobs!==newJobs){
+  const box=byId('jobs');
+  box.replaceChildren();
+  if(!jobs.length)line(box,'暂无任务');
+  for(const j of jobs){
+    const row=document.createElement('div');
+    row.className='job';
+    const status={queued:'排队中',running:'生成中',cancelling:'正在取消',cancelled:'已取消',failed:'失败',done:'已完成'};
+    const head=document.createElement('div');
+    head.className='jobhead';
+    const title=document.createElement('strong');
+    title.textContent=j.topic;
+    const badge=document.createElement('span');
+    badge.className='badge '+j.status;
+    badge.textContent=status[j.status];
+    head.append(title,badge);
+    row.append(head);
+    const meta=document.createElement('div');
+    meta.className='meta';
+    meta.textContent=[j.demo?'离线演示':j.local?'缓存预览':j.imported?'导入讲稿':j.draft?'分镜草稿':j.silent?'静音预览':'真声视频',j.aspect,
+      ({classic:'经典深蓝',paper:'方格讲义',chalk:'黑板课堂',focus:'聚焦推导'})[j.preset||'classic'],j.created_at,j.id,j.retry_of?'重试自 '+j.retry_of:null].filter(Boolean).join(' · ');
+    row.append(meta);
+    if(j.billing){
+      const b=j.billing;
+      const parts=Object.entries(b.by_kind).map(([k,v])=>k+' '+v).join(' · ');
+      line(row,'本任务估算 '+b.estimated_cny+' 元'+(parts?'（'+parts+'）':'')+
+        (b.pending_cny?' · 待核对 '+b.pending_cny+' 元':'')+
+        (b.over_reservations?' · '+b.over_reservations+' 次费用超过预留，请核账':''));
+    }
+    if(j.source)line(row,'参考讲义 · '+j.source+' · 行号 '+j.lines.join('、'));
+    if(j.director){
+      const steps=j.trace?.steps||[];
+      if(Object.keys(j.skill_scores||{}).length)
+        line(row,'语义相似度 · '+Object.entries(j.skill_scores).map(([k,v])=>k+' '+v.toFixed(3)).join(' / '));
+      const details=document.createElement('div');
+      details.className='track';
+      const names={plan_lesson:'规划',write_storyboard:'生成分镜',inspect_storyboard:'检查分镜',
+        render_video:'调用渲染',evaluate_video:'评估成片',finish:'交付'};
+      line(row,(j.demo?'离线规则':'在线模型')+' · MCP · 决策估算费用 '+steps.reduce((s,x)=>s+x.decision_cny,0).toFixed(6)+' 元');
+      for(const [key,reason] of Object.entries(j.trace?.skills||{})){
+        const calls=steps.filter(x=>x.skills?.includes(key));
+        line(row,key+' · '+reason+' · 参与 '+calls.length+' 步 · 失败 '+calls.filter(x=>x.status==='failed').length);
+      }
+      for(const step of steps){
+        const el=document.createElement('span');
+        el.className=step.status==='running'?'active':'';
+        el.textContent=(names[step.tool]||step.tool)+' · '+(step.status==='failed'?'失败':step.status==='running'?'运行中':step.seconds+'s');
+        el.title=[step.tool,...(step.skills||[])].join(' · ');
+        details.append(el);
+      }
+      row.append(details);
+      for(const {tool,result,recovery} of steps){
+        if(recovery)line(row,'调整计划 · '+recovery);
+        if(result?.outline?.length)line(row,'教学计划 · '+result.outline.join(' → '));
+        for(const note of result?.skill_notes||[]) line(row,note);
+        if(result?.objective)line(row,'教学目标 · '+result.objective+' · '+result.style);
+        if(tool==='inspect_storyboard'&&result?.templates)line(row,'分镜 · '+result.templates.join(' → ')+' · 预计 '+result.seconds+' 秒');
+        if(tool==='evaluate_video'&&result?.take)line(row,'版本 '+result.take+' · '+result.seconds+' 秒 · '+(result.deviation_pct==null?'离线样例':'时长偏差 '+result.deviation_pct+'%'));
+        if(tool==='finish'&&result?.selected)line(row,'采用版本 '+result.selected);
+      }
+    }
+    if(j.events?.length){
+      const track=document.createElement('div');
+      track.className='track';
+      const events=j.events.filter((event,i,all)=>!event.label.startsWith('渲染场景')||
+        !all[i+1]?.label.startsWith('渲染场景'));
+      for(const event of events){
+        const pill=document.createElement('span');
+        pill.textContent=event.label+' · '+event.elapsed+'s';
+        pill.title='距任务启动的秒数';
+        if(j.status==='running'&&event===events.at(-1))pill.className='active';
+        track.append(pill);
+      }
+      row.append(track);
+    }
+    if(['running','queued'].includes(j.status)){
+      const cancel=document.createElement('button');
+      cancel.className='secondary';
+      cancel.textContent='取消任务';
+      cancel.onclick=async()=>{
+        if(!confirm('取消此任务？已发出的云端请求仍可能计费。'))return;
+        cancel.disabled=true;
+        try{
+          await postJSON('/api/jobs/'+j.id+'/cancel',{confirm:true});
+          await refresh();
+        }catch(err){cancel.disabled=false;line(row,err.message)}
+      };
+      row.append(cancel);
+    }
+    if(j.status==='failed'){
+      line(row,j.error||'任务未完成');
+      const retry=document.createElement('button');
+      const freeRetry=j.demo||(j.silent&&!j.multimodal);
+      retry.textContent=freeRetry?'重新运行':'重试（可能收费）';
+      retry.onclick=()=>{
+        if(freeRetry||confirm('将按原配置重新提交，可能产生费用。是否继续？'))
+          send({retry:j.id,confirmed:true},retry);
+      };
+      row.append(retry);
+    }
+    if(j.status==='done'){
+      const d=j.result||{};
+      if(d.video){
+        const play=document.createElement('button');
+        play.textContent='查看成片';
+        play.className='secondary';
+        play.onclick=()=>{
+          const video=[...byId('videos').children].find(el=>el.dataset.url==='/videos/'+encodeURIComponent(d.video))?.querySelector('video');
+          if(video){video.scrollIntoView({block:'center'});video.play().catch(()=>{});}
+          else byId('msg').textContent='成片文件未找到';
+        };
+        row.append(play);
+        if(j.director){
+          const reuse=document.createElement('button');
+          reuse.className='secondary';
+          reuse.textContent='沿用教学设置';
+          reuse.onclick=()=>{
+            byId('director').checked=true;
+            byId('director').onchange({target:byId('director')});
+            byId('audience').value=j.audience||'';
+            byId('preferredPreset').value=d.preset||j.preset||'';
+            for(const el of document.querySelectorAll('[data-skill]'))
+              el.value=j.skill_modes?.[el.dataset.skill]||'auto';
+            byId('skillPanel').open=true;
+            byId('prefStatus').textContent='已填入历史受众、风格和技能设置。点击记住教学偏好可长期保存。';
+            byId('directorPanel').scrollIntoView({block:'center'});
+          };
+          row.append(reuse);
+        }
+      }
+      if(d.shots)line(row,'已插入 '+d.shots+' 处图片或视频素材');
+      if(d.video)line(row,(d.voice==='fake'?'静音':j.demo||j.local?'本地配音':'真声')+' · 用时 '+(d.elapsed??'—')+' 秒 · 成片 '+d.seconds+' 秒 · 复用 '+d.reused+' 幕 · 修复 '+d.repairs+' 幕 · 待核对 '+d.unchecked+' 条公式');
+      if(d.quality){
+        const labels={timeline:'总时长对齐',duration:'目标时长达标',formula_coverage:'公式规则覆盖',visual:'审图通过率'};
+        const metrics=document.createElement('div');
+        metrics.className='metrics';
+        row.append(metrics);
+        for(const [key,val] of Object.entries(d.quality.parts)){
+          const label=document.createElement('div');
+          label.textContent=labels[key]+' · '+(val===null?'未评估':val+'%')+' ';
+          if(val!==null){
+            const bar=document.createElement('progress');
+            bar.max=100;bar.value=val;label.append(bar);
+          }
+          metrics.append(label);
+        }
+        if(d.review_frames)line(row,'已检查 '+d.review_frames+' 个画面采样点');
+        if(d.quality.visual_failures.length)line(row,'审图待处理 · '+d.quality.visual_failures.join('、'));
+        if(d.quality.needs_review.length)line(row,'公式待核对 · '+d.quality.needs_review.map(x=>x.scene_id+' 第'+x.step+'步').join('、'));
+      }
+      const btn=document.createElement('button');
+      btn.textContent=j.draft?'审核分镜并出片':'编辑分镜';
+      btn.onclick=()=>edit(j.id,j.preset);
+      row.append(btn);
+    }
+    box.append(row);
+  }
+  lastJobs=newJobs;
+  }
+  const videos=document.getElementById('videos');
+  const existing=new Map([...videos.children].map(el=>[el.dataset.url,el]));
+  if(!vids.length)videos.textContent='暂无成片';
+  else if(!videos.children.length)videos.replaceChildren();
+  for(const v of [...vids].reverse()){
+    if(existing.delete(v.url))continue;
+    const el=document.createElement('div');
+    el.dataset.url=v.url;
+    const owner=jobs.find(j=>j.result?.video===v.name);
+    line(el,(owner?owner.topic+' · '+owner.id:v.name)+' · '+(v.size/1048576).toFixed(2)+' MB');
+    const player=document.createElement('video');
+    player.controls=true;
+    player.preload='none';
+    player.src=v.url;
+    el.append(player);
+    videos.prepend(el);
+  }
+  for(const el of existing.values())el.remove();
+  document.getElementById('usage').textContent=
+    '累计估算 '+u.total_estimated_cny+' 元 / 上限 '+u.budget_cny+' 元，待核对 '+u.pending_cny+' 元，共 '+u.count+' 条记录';
+  }catch(error){
+    byId('connection').textContent='工作台暂时无法刷新，将自动重连。';
+  }
+}
+window.addEventListener('DOMContentLoaded',()=>{refresh();setInterval(refresh,2000)});
+</script><script src="/studio.js"></script></body></html>
