@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_SCENES = {"parabola_sweep": "ParabolaSweepScene", "parabola": "ParabolaScene", "vt_graph": "VtGraphScene",
                    "function_graph": "FunctionGraphScene",
                    "geometry_triangle": "GeometryTriangleScene",
-                   "geometry_circle": "GeometryCircleScene"}
+                   "geometry_circle": "GeometryCircleScene",
+                   "geometry_ellipse": "GeometryEllipseScene"}
 
 
 def render_manim_scene(scene: Scene, duration: float, work_dir: Path,

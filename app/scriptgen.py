@@ -88,9 +88,9 @@ Schema：
 ]}
 
 硬约束：
-- HTML 模板只有 title、formula_steps、conclusion；Manim 模板只有 parabola_sweep（演示 y=ax²，参数 start_a、end_a 为不同的非零系数，绝对值 0.1 至 3）、parabola（抛物线）、vt_graph（v-t 图像）、function_graph（函数图像）、geometry_triangle（三角形）、geometry_circle（圆）。主题与这些图形不匹配时全部用 HTML，绝不编造模板名。圆/圆的方程主题必须用 geometry_circle 展示圆，绝不许用 geometry_triangle 画三角形冒充圆；geometry_triangle 只用于三角形主题（如勾股定理、三角形内角和）。
+- HTML 模板只有 title、formula_steps、conclusion；Manim 模板只有 parabola_sweep（演示 y=ax²，参数 start_a、end_a 为不同的非零系数，绝对值 0.1 至 3）、parabola（抛物线）、vt_graph（v-t 图像）、function_graph（函数图像）、geometry_triangle（三角形）、geometry_circle（圆）、geometry_ellipse（中心在原点的标准椭圆）。主题与这些图形不匹配时全部用 HTML，绝不编造模板名。圆/圆的方程主题必须用 geometry_circle 展示圆，绝不许用 geometry_triangle 画三角形冒充圆；geometry_triangle 只用于三角形主题（如勾股定理、三角形内角和）。标准椭圆主题用 geometry_ellipse，禁止用圆或三角形冒充椭圆。
 - 坐标轴保留数值刻度，支持 show_ticks 时设为 true。
-- manim 场景可带 params（可选，不写用默认值）：parabola 可用 a/b/c（a 不为 0）与 show_roots/show_vertex/show_equation/show_ticks（布尔）；vt_graph 可用 v0/v/t（v 与 v0 不相等）与 show_labels/show_area_label/show_equation/show_shading（布尔）；function_graph 可用 func_type（sin/cos/tan/exp/log/sqrt/poly 之一）、amplitude（不为 0）、frequency、phase、offset、coeffs（poly 系数数组，升幂）、x_min/x_max（x_min<x_max）与 show_labels/show_equation/show_ticks（布尔）；geometry_triangle 可用 ax/ay/bx/by/cx/cy（三角顶点坐标，不共线）与 show_labels/show_sides/show_angles/show_right_angle（布尔）；geometry_circle 可用 center_x/center_y（圆心坐标）、radius（半径，大于 0）与 show_center/show_radius/show_equation/show_labels/show_ticks（布尔），圆心半径须与讲稿中的方程一致。数值须与讲稿一致，绝不编造参数名。
+- manim 场景可带 params（可选，不写用默认值）：parabola 可用 a/b/c（a 不为 0）与 show_roots/show_vertex/show_equation/show_ticks（布尔）；vt_graph 可用 v0/v/t（v 与 v0 不相等）与 show_labels/show_area_label/show_equation/show_shading（布尔）；function_graph 可用 func_type（sin/cos/tan/exp/log/sqrt/poly 之一）、amplitude（不为 0）、frequency、phase、offset、coeffs（poly 系数数组，升幂）、x_min/x_max（x_min<x_max）与 show_labels/show_equation/show_ticks（布尔）；geometry_triangle 可用 ax/ay/bx/by/cx/cy（三角顶点坐标，不共线）与 show_labels/show_sides/show_angles/show_right_angle（布尔）；geometry_circle 可用 center_x/center_y（圆心坐标）、radius（半径，大于 0）与 show_center/show_radius/show_equation/show_labels/show_ticks（布尔），圆心半径须与讲稿中的方程一致；geometry_ellipse 可用 a/b（半长轴、半短轴，a>b>0）、major_axis（x 或 y）、show_ticks（布尔），焦距 c 由程序计算，坐标和标准式须与参数一致。数值须与讲稿一致，绝不编造参数名。
 - 结构：title 开场 -> formula_steps 推导（每幕 4-6 步、最多 6 步，内容多就拆成两幕，绝不一幕塞 7 步以上）-> 可选 manim 图形 -> conclusion 收尾。总步数 10-14 步，每步 say 一句话、口语化、适合朗读，总时长约 70-90 秒（say 总字数约 350-500 字）。
 - latex 字段是 KaTeX 支持的 LaTeX，不带 $ 定界符；formula_steps 每步必须有 latex；conclusion 每步给 latex + text（屏幕文字）+ say。
 - say 是可朗读文本：数字和公式转中文读法（如"二分之一 a t 平方""q 的 n 次方"），不要出现 LaTeX 命令、不要出现 $。
@@ -258,7 +258,7 @@ class ScriptGenerator:
         # cache key whenever SYSTEM_PROMPT changes materially so stale
         # storyboards (e.g. triangle-for-circle) are never replayed.
         key = hashlib.sha256(
-            json.dumps(["v8", self.model, topic, subject, duration_seconds, references or [], variant])
+            json.dumps(["v9", self.model, topic, subject, duration_seconds, references or [], variant])
             .encode("utf-8")).hexdigest()[:24]
         cache_path = self.cache_dir / f"script_{key}.json"
         meta_path = self.cache_dir / f"script_{key}.meta.json"

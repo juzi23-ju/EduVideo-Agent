@@ -13,7 +13,7 @@ import jsonschema
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from .skills import Skills
+from .skills import OPTIONAL, Skills
 from .budget import BudgetLedger, ledger_file
 from .scriptgen import BASE_URL, DEFAULT_LLM_MODEL, estimate_llm_cost_cny
 
@@ -37,7 +37,7 @@ def local_choice(job, history):
         preset = ("focus" if job["aspect"]=="9:16" or "短视频" in audience else
                   "paper" if "复习" in audience else
                   "chalk" if job["demo"] in ("circle","series") else "classic")
-        return "plan_lesson", dict(preset=job.get("preferred_preset") or preset, objective="通过示例理解"+job["topic"])
+        return "plan_lesson", dict(preset=job.get("preferred_preset") or preset, objective=("通过示例理解"+job["topic"])[:160])
     if last == "plan_lesson":
         return "inspect_storyboard", {}
     if last == "inspect_storyboard":
@@ -107,6 +107,47 @@ def next_tools(history, draft):
     return choices
 
 
+def plan_diagnostics(args):
+    if not isinstance(args, dict):
+        return {"invalid_object": True}
+    objective, outline, extra = (args.get(k) for k in ("objective", "outline", "extra_skills"))
+    return {
+        "objective_length": len(objective) if isinstance(objective, str) else None,
+        "outline_count": len(outline) if isinstance(outline, list) else None,
+        "outline_lengths": [len(t) if isinstance(t, str) else None for t in outline[:5]]
+                           if isinstance(outline, list) else [],
+        "extra_skills_count": len(extra) if isinstance(extra, list) else None,
+    }
+
+
+def plan_error(error):
+    # Nullable arrays use anyOf. Report the array constraint, skipping the null branch.
+    while error.context:
+        error = next((e for e in error.context if e.schema.get("type") != "null"), error.context[0])
+    path = list(error.absolute_path)
+    field = path[0] if path else "参数"
+    if error.validator == "required":
+        field = next(k for k in error.validator_value if k not in error.instance)
+    if field == "outline" and len(path) > 1:
+        return f"outline 第 {path[1]+1} 项须为 1～40 字的非空文本"
+    return {"objective":"objective 须为 1～160 字的非空文本",
+            "outline":"outline 须包含 2～5 个教学环节",
+            "extra_skills":"extra_skills 只能填写当前可用的可选技能，可省略",
+            "preset":"preset 须为 classic、paper、chalk 或 focus"}.get(field, "教学规划参数格式错误或包含额外字段")
+
+
+def tool_error(result):
+    # MCP exception text may include submitted content or local paths.
+    for block in getattr(result, "content", []) or []:
+        reason = getattr(block, "text", "").split(": ")[-1].strip()
+        if reason in {"目标无效或已达重做上限", "离线仅使用本地路由", "教学环节无效", "不能加载未授权技能",
+                      "流水线失败，请查看 pipeline.log，数学审核未通过时不能出片", "禁止生成或超过重试限制",
+                      "需要先规划且有已审核分镜", "需要通过分镜检查，草稿不可出片，最多渲染两次",
+                      "请先完成新渲染", "请先检查草稿", "不能交付未评估成片"}:
+            return reason
+    return "工具执行失败，未返回可展示的错误详情"
+
+
 async def drive(session, job, folder, choose=model_choice):
     await session.initialize()
     available = (await session.list_tools()).tools
@@ -118,6 +159,13 @@ async def drive(session, job, folder, choose=model_choice):
     if not job.get("draft"):
         allowed.update(["render_video","evaluate_video"])
     skills = Skills(job)
+    optional = sorted(OPTIONAL.intersection(skills.available))
+    for branch in spec["plan_lesson"].inputSchema.get("properties", {}).get("extra_skills", {}).get("anyOf", []):
+        if branch.get("type") == "array":
+            if optional and not offline:
+                branch["items"]["enum"] = optional
+            else:
+                branch["maxItems"] = 0
     allowed = {name for name in allowed if skills.for_tool(name)}
     tools = [dict(type="function", function=dict(name=t.name,description=t.description,
              parameters=dict(t.inputSchema,additionalProperties=False)))
@@ -142,6 +190,7 @@ async def drive(session, job, folder, choose=model_choice):
     save()
     for index in range(MAX_STEPS):
         cost = 0
+        routing = {}
         if fallback is not None:
             feasible = {"finish"}
             name, args = "finish", {"take":fallback}
@@ -157,22 +206,54 @@ async def drive(session, job, folder, choose=model_choice):
             options = [tool for tool in tools if tool["function"]["name"] in feasible]
             call,cost = await choose(messages,options,ledger)
             name = call["function"]["name"]
+            offered = {tool["function"]["name"] for tool in options}
+            if name not in offered:
+                rejected = name if name in spec else "unregistered"
+                # Never dispatch the model's out-of-state request. If there is
+                # exactly one schema-valid, parameterless state transition, the
+                # host can choose it without another paid model call.
+                safe = offered.intersection({"inspect_storyboard","render_video","evaluate_video"})
+                if len(offered) == 1 and safe == offered and jsonschema.Draft202012Validator(
+                        dict(spec[next(iter(safe))].inputSchema,additionalProperties=False)).is_valid({}):
+                    name = next(iter(safe))
+                    routing = {"routing":"validated_single_action","rejected_tool":rejected}
+                    call = dict(call,function=dict(name=name,arguments="{}"))
+                else:
+                    history.append(dict(at=time.time(),tool="route_validation",skills=[],status="failed",
+                        elapsed=round(time.monotonic()-started,2),decision_cny=cost,
+                        rejected_tool=rejected,offered=sorted(offered),
+                        result={"error":"工具不在当前任务允许范围"}))
+                    save()
+                    raise ValueError("工具不在当前任务允许范围")
             args = json.loads(call["function"]["arguments"])
             messages.append({"role":"assistant","content":None,"tool_calls":[call]})
         if name not in allowed or name not in spec or (not offline and name not in feasible):
             raise ValueError("工具不在当前任务允许范围")
         schema = dict(spec[name].inputSchema,additionalProperties=False)
-        jsonschema.validate(args,schema)
+        validation = None
+        try:
+            jsonschema.validate(args,schema)
+        except jsonschema.ValidationError as exc:
+            if name != "plan_lesson":
+                raise
+            validation = plan_error(exc)
         entry = dict(at=time.time(),tool=name,skills=skills.for_tool(name),status="running",elapsed=round(time.monotonic()-started,2),
-                     decision_cny=cost)
+                     decision_cny=cost,**routing)
         if fallback is not None:
             entry["recovery"] = f"回退至已评估版本 {fallback}"
         history.append(entry)
         save()
         try:
-            result = await session.call_tool(name,args,read_timeout_seconds=timedelta(seconds=800))
-            if result.isError:
-                output = {"error":"工具执行失败，停止重复调用"}
+            failure = validation
+            if not failure:
+                result = await session.call_tool(name,args,read_timeout_seconds=timedelta(seconds=800))
+                if result.isError:
+                    failure = tool_error(result)
+            if failure:
+                output = {"error":failure}
+                if name == "plan_lesson":
+                    entry["diagnostics"] = plan_diagnostics(args)
+                    entry["failure_stage"] = "validation" if validation else "tool"
                 evaluated = [s["result"]["take"] for s in history[:-1]
                              if s["tool"]=="evaluate_video" and s["status"]=="done"]
                 first_error = not any(s["status"]=="failed" for s in history[:-1])
@@ -180,7 +261,7 @@ async def drive(session, job, folder, choose=model_choice):
                     fallback = evaluated[-1]
                     entry["recovery"] = "保留上次已评估版本"
                 elif not offline and first_error and name=="plan_lesson":
-                    entry["recovery"] = "简化教学计划，检查环节长度并去除无效技能"
+                    entry["recovery"] = "根据错误修正教学计划后重试一次"
                 elif (not offline and first_error and name=="inspect_storyboard"
                       and sum(s["tool"]=="write_storyboard" for s in history)<2
                       and MAX_STEPS-index-1 >= (3 if job.get("draft") else 5)):
@@ -201,9 +282,9 @@ async def drive(session, job, folder, choose=model_choice):
         finally:
             entry["seconds"] = max(0, round(time.monotonic()-started-entry["elapsed"],2))
             save()
-        if result.isError and not entry.get("recovery"):
+        if entry["status"] == "failed" and not entry.get("recovery"):
             raise RuntimeError("工具执行失败，检查任务日志")
-        if not result.isError and name=="finish":
+        if entry["status"] == "done" and name=="finish":
             return output
         if not offline:
             messages.append({"role":"tool","tool_call_id":call["id"],

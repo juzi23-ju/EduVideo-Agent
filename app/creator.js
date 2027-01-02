@@ -396,8 +396,9 @@ function graph(){
   if(view==='calls'&&!e.request_id&&!e.model)continue;
   const at=e.at?new Date(e.at*1000).toLocaleTimeString('zh-CN')+'　':'';
   const tool=job?.trace?.steps?.find(t=>t.at===e.at&&t.tool===e.name);
-  item(at+(tools[e.name]||e.name)+'  '+(statusNames[e.status]||e.status||'')+(e.seconds!=null?' · '+e.seconds+'s':''),tool||e);
-  g.lastChild.dataset.state=e.status||'recorded';
+  const label=e.recovered?'已重试恢复':statusNames[e.status]||e.status||'';
+  item(at+(tools[e.name]||e.name)+'  '+label+(e.seconds!=null?' · '+e.seconds+'s':''),tool||e);
+  g.lastChild.dataset.state=e.recovered?'recovered':e.status||'recorded';
  }
  if(!i)node(g,'p','暂无调用记录');
  $('graph').scrollTop=top;

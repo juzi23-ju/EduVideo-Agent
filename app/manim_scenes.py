@@ -770,3 +770,67 @@ class ParabolaSweepScene(Scene):
         self.wait(seconds*.15)
         self.play(a.animate.set_value(end),rate_func=linear,run_time=seconds*.67)
         self.wait(seconds*.18)
+
+class GeometryEllipseScene(Scene):
+    """Centred ellipse with equal axis scale, derived foci and focal segments."""
+
+    def construct(self):
+        from manim import Ellipse, Line
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from app.storyboard import ellipse_geometry
+
+        cfg = _config()
+        params = cfg.get("params") or {}
+        g = ellipse_geometry(params)
+        duration = float(cfg.get("duration", 12))
+        layout = _layout(cfg)
+        _apply_frame(self,cfg)
+        self.camera.background_color = BACKGROUND
+        portrait = layout["portrait"]
+        rx, ry = g["radii"]
+        xlen, ylen = (3.5,4.0) if portrait else (10.4,3.7)
+        unit = min(xlen/(2.5*rx), ylen/(2.6*ry))
+        hx, hy = xlen/(2*unit), ylen/(2*unit)
+        xr = [-hx,hx,_tick_step(-hx,hx,6 if portrait else 12)]
+        yr = [-hy,hy,_tick_step(-hy,hy,7)]
+        axes = Axes(x_range=xr,y_range=yr,x_length=xlen,y_length=ylen,
+                    axis_config={"color":MUTED,"include_tip":True}).shift(UP*.03)
+        title = Text(cfg.get("title","椭圆"),font="Microsoft YaHei",
+                     font_size=layout["font"],color=WHITE).to_edge(UP,buff=.28)
+        if title.width > self.camera.frame_width-.5:
+            title.scale_to_fit_width(self.camera.frame_width-.5)
+        equation = Text(g["equation"],font="Microsoft YaHei",
+                        font_size=25 if portrait else 34,color=YELLOW)
+        if equation.width > self.camera.frame_width-.5:
+            equation.scale_to_fit_width(self.camera.frame_width-.5)
+        equation.next_to(title,DOWN,buff=.14)
+        curve = Ellipse(width=2*rx*unit,height=2*ry*unit,color=BLUE,
+                        stroke_width=6,fill_opacity=.10).move_to(axes.c2p(0,0))
+        # Keep tick labels clear of the two focal-point annotations.
+        horizontal = params.get("major_axis","x") == "x"
+        skip_x = tuple(f[0] for f in g["foci"]) if horizontal else ()
+        skip_y = tuple(f[1] for f in g["foci"]) if not horizontal else ()
+        ticks = _numbers(axes,xr,yr,15 if portrait else 21,skip_x=skip_x,
+                         skip_y=skip_y) if params.get("show_ticks",True) else []
+        focus_points = [axes.c2p(*p) for p in g["foci"]]
+        point = axes.c2p(*g["point"])
+        lines = [Line(f,point,color=YELLOW,stroke_width=3) for f in focus_points]
+        dots = [Dot(f,color=YELLOW,radius=.065) for f in focus_points] + [Dot(point,color=WHITE,radius=.065)]
+        size=18 if portrait else 25
+        directions=(DOWN+LEFT,DOWN+RIGHT) if params.get("major_axis","x")=="x" else (LEFT+DOWN,RIGHT+UP)
+        labels=[_legible(Text(label,font="Microsoft YaHei",font_size=size,color=YELLOW)
+                .next_to(f,d,buff=.13)) for label,f,d in zip(("F₁","F₂"),focus_points,directions)]
+        labels.append(_legible(Text("P",font="Microsoft YaHei",font_size=size,color=WHITE)
+                               .next_to(point,UP+RIGHT,buff=.12)))
+        foot=Text(f"PF₁ + PF₂ = 2a = {_fmt(2*g['a'])}     c² = a² − b²",
+                  font="Microsoft YaHei",font_size=20 if portrait else 30,color=YELLOW)
+        if foot.width>self.camera.frame_width-.5:
+            foot.scale_to_fit_width(self.camera.frame_width-.5)
+        foot.next_to(axes,DOWN,buff=.26)
+        self.add(title,equation)
+        self.play(Create(axes),*map(FadeIn,ticks),run_time=duration*.23)
+        self.play(Create(curve),run_time=duration*.25)
+        self.play(*map(Create,lines),*map(FadeIn,dots+labels),run_time=duration*.25)
+        self.play(Write(foot),run_time=duration*.13)
+        self.wait(duration*.14)

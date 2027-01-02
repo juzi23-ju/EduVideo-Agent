@@ -91,7 +91,7 @@ class Skills:
         flags = []
         active = self.for_tool("inspect_storyboard")
         if "coordinate-plotting" in active and not templates.intersection(
-                {"parabola", "parabola_sweep", "function_graph", "geometry_circle", "vt_graph"}):
+                {"parabola", "parabola_sweep", "function_graph", "geometry_circle", "geometry_ellipse", "vt_graph"}):
             flags.append("未使用坐标模板，请确认是否需要图示")
         if "formula-animation" in active and not any(
                 s.template == "formula_steps" and len(s.steps) > 1 for s in scenes):

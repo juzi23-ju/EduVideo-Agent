@@ -7,6 +7,7 @@ from .storyboard import StoryboardError, resolved_params
 NUMBER = r"-?\d{1,12}(?:\.\d{1,10})?"
 SHIFT = r"[+-]\d{1,12}(?:\.\d{1,10})?"
 CIRCLE = re.compile(rf"(?:\(x({SHIFT})\)|x)\^2\+(?:\(y({SHIFT})\)|y)\^2=({NUMBER})")
+ELLIPSE = re.compile(rf"\\frac\{{x\^2\}}\{{({NUMBER})\}}\+\\frac\{{y\^2\}}\{{({NUMBER})\}}=1")
 ARITHMETIC = re.compile(rf"({NUMBER})([+\-*/])({NUMBER})=({NUMBER})")
 VERTEX = re.compile(rf"(?:V|顶点|\\text\{{顶点\}})=?\(({NUMBER}),({NUMBER})\)")
 
@@ -50,6 +51,12 @@ def check_board(board):
                 if value != Fraction(z):
                     raise StoryboardError(f"{label} 算式错误，应为 {value}")
                 rule = "arithmetic"
+            elif scene.template == "geometry_ellipse" and (match := ELLIPSE.fullmatch(expr)):
+                a,b = (Fraction(str(params[k])) for k in ("a","b"))
+                expected = (a*a,b*b) if params["major_axis"] == "x" else (b*b,a*a)
+                if tuple(map(Fraction,match.groups())) != expected:
+                    raise StoryboardError(f"{label} 椭圆标准式与半轴不符，应为分母 {expected}")
+                rule = "ellipse"
             elif scene.template == "geometry_circle" and (match := CIRCLE.fullmatch(expr)):
                 x, y, r2 = match.groups()
                 cx, cy, radius = (Fraction(str(params[k])) for k in ("center_x", "center_y", "radius"))

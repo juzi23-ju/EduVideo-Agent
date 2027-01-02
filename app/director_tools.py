@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-from typing import Literal
+from typing import Annotated, Literal
+from pydantic import Field
 
 from mcp.server.fastmcp import FastMCP
 from .skills import Skills
@@ -36,8 +37,11 @@ def server(folder: Path):
             raise ValueError(message)
 
     @mcp.tool()
-    def plan_lesson(preset: Literal["classic","paper","chalk","focus"], objective: str, extra_skills: list[str] | None = None,
-                    outline: list[str] | None = None) -> dict:
+    def plan_lesson(preset: Literal["classic","paper","chalk","focus"],
+                    objective: Annotated[str, Field(min_length=1, max_length=160, pattern=r"\S")],
+                    extra_skills: list[str] | None = None,
+                    outline: Annotated[list[Annotated[str, Field(min_length=1, max_length=40, pattern=r"\S")]],
+                                       Field(min_length=2, max_length=5)] | None = None) -> dict:
         """确定教学目标与风格，用 outline 给出 2 至 5 个依次推进的教学环节，每项最多 40 字。只允许在首次出片前或评估后调整一次。"""
         require(0 < len(objective.strip()) <= 160 and state["renders"] < 2
                 and (not state["renders"] or state["evaluated"]), "目标无效或已达重做上限")

@@ -104,3 +104,53 @@ def test_saved_preset_offline():
     from app.director import local_choice
     job=dict(demo="circle",topic="圆",aspect="16:9",preferred_preset="paper")
     assert local_choice(job,[])[1]["preset"]=="paper"
+
+@pytest.mark.parametrize("invalid,reason", [
+    ({"outline":["开始","密"*41]}, "第 2 项"),
+    ({"outline":["开始"]}, "2～5"),
+    ({"objective":"密"*161}, "160"),
+    ({"extra_skills":["formula-animation"]}, "可选技能"),
+])
+def test_plan_validation_retry(tmp_path, invalid, reason):
+    from app.observability import trace
+    job = dict(id="test", topic="圆", draft=True, skill_modes={"formula-animation":"off"})
+    (tmp_path/"status.json").write_text(json.dumps(job))
+    mcp = server(tmp_path)
+    called = []
+    class Session:
+        async def initialize(self): pass
+        async def list_tools(self):
+            return SimpleNamespace(tools=await mcp.list_tools())
+        async def call_tool(self, name, args, **kwargs):
+            called.append(name)
+            return SimpleNamespace(isError=False, structuredContent={"ok":True})
+
+    plan = dict(preset="paper", objective="理解圆")
+    actions = iter([("plan_lesson",dict(plan, **invalid)), ("plan_lesson", plan),
+                    ("write_storyboard",{}), ("inspect_storyboard",{}), ("finish",{"take":0})])
+    async def choose(messages, tools, ledger):
+        name, args = next(actions)
+        if name == "plan_lesson" and args == plan:
+            assert reason in json.loads(messages[-1]["content"])["error"]
+        return dict(id=str(len(messages)), type="function",
+                    function=dict(name=name, arguments=json.dumps(args))), 0
+
+    asyncio.run(drive(Session(), job, tmp_path, choose))
+    assert called.count("plan_lesson") == 1
+    first = json.loads((tmp_path/"director.json").read_text(encoding="utf8"))["steps"][0]
+    assert first["failure_stage"] == "validation" and first["diagnostics"]
+    assert "密" not in str(first)
+    assert trace(tmp_path, job, {})["events"][0]["recovered"]
+
+
+def test_plan_failure_not_recovered(tmp_path):
+    from app.director import tool_error
+    from app.observability import trace
+    step = dict(at=1, tool="plan_lesson", status="failed", recovery="重试")
+    for retry in [dict(status="failed",tool="plan_lesson"), dict(status="done",tool="finish")]:
+        (tmp_path/"director.json").write_text(json.dumps(dict(steps=[step,retry])))
+        assert not trace(tmp_path, {"id":"test"}, {})["events"][0]["recovered"]
+    def error(text):
+        return tool_error(SimpleNamespace(content=[SimpleNamespace(text=text)]))
+    assert error("Error executing tool plan_lesson: 不能加载未授权技能") == "不能加载未授权技能"
+    assert "secret" not in error("unknown exception: secret")

@@ -37,9 +37,13 @@ def trace(folder, job, ledger):
     for label in job.get("preparation",[]):
         event(label["at"], label["name"])
     director=read(folder/"director.json")
-    for step in director.get("steps",[]):
+    steps = director.get("steps", [])
+    for index, step in enumerate(steps):
+        following = steps[index+1] if index+1 < len(steps) else {}
+        recovered = bool(step["status"] == "failed" and step.get("recovery")
+                         and following.get("tool") == step["tool"] and following.get("status") == "done")
         event(step.get("at"),step["tool"],step["status"],seconds=step.get("seconds"),
-              skills=step.get("skills",[]),recovery=step.get("recovery"))
+              skills=step.get("skills",[]),recovery=step.get("recovery"),recovered=recovered)
     log=folder/"pipeline-events.jsonl"
     if log.is_file():
         with log.open(encoding="utf8") as f:

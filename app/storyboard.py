@@ -14,7 +14,7 @@ from pathlib import Path
 ROUTES = {"html", "manim"}
 HTML_TEMPLATES = {"title", "formula_steps", "conclusion", "narrative"}
 MANIM_TEMPLATES = {"parabola_sweep", "parabola", "vt_graph", "function_graph",
-                   "geometry_triangle", "geometry_circle"}
+                   "geometry_triangle", "geometry_circle", "geometry_ellipse"}
 
 # Canvas presets for CLI --aspect. Default stays 16:9 for old storyboards.
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
@@ -82,6 +82,13 @@ MANIM_PARAM_SPECS: dict[str, dict[str, tuple]] = {
         "show_sides": ("bool", True, None, None),
         "show_angles": ("bool", True, None, None),
         "show_right_angle": ("bool", True, None, None),
+    },
+    # Centred noncircular ellipse; a is the semi-major axis and b the semi-minor.
+    "geometry_ellipse": {
+        "a": ("number", 5.0, 0.1, 20.0),
+        "b": ("number", 4.0, 0.1, 20.0),
+        "major_axis": ("enum", "x", ("x", "y"), None),
+        "show_ticks": ("bool", True, None, None),
     },
     # geometry_circle: centre (center_x, center_y), radius > 0.
     "geometry_circle": {
@@ -153,6 +160,8 @@ def validate_manim_params(template: str, params, where: str) -> dict:
         if merged["x_min"] >= merged["x_max"]:
             raise StoryboardError(
                 f"{where}: params x_min must be < x_max")
+    if template == "geometry_ellipse" and merged["a"] <= merged["b"]:
+        raise StoryboardError(f"{where}: 椭圆半长轴 a 必须大于半短轴 b")
     if template == "geometry_triangle":
         area2 = abs((merged["bx"] - merged["ax"])
                     * (merged["cy"] - merged["ay"])
@@ -259,6 +268,21 @@ def circle_geometry(params: dict) -> dict:
     return {"center": (cx, cy), "radius": r,
             "equation": f"{term('x', cx)} + {term('y', cy)}"
                         f" = {_fmt_num(r * r)}"}
+
+
+def ellipse_geometry(params: dict) -> dict:
+    """Centred standard ellipse: derive focal distance rather than trusting model c."""
+    a, b = float(params.get("a", 5.0)), float(params.get("b", 4.0))
+    axis = params.get("major_axis", "x")
+    if not 0 < b < a or axis not in ("x", "y"):
+        raise StoryboardError("椭圆要求 a > b > 0，major_axis 为 x 或 y")
+    c = math.sqrt((a-b)*(a+b))
+    horizontal = axis == "x"
+    rx, ry = (a,b) if horizontal else (b,a)
+    foci = ((-c,0.),(c,0.)) if horizontal else ((0.,-c),(0.,c))
+    point = (rx*math.cos(math.pi/4), ry*math.sin(math.pi/4))
+    return {"a":a,"b":b,"c":c,"radii":(rx,ry),"foci":foci,"point":point,
+            "equation":f"x²/{_fmt_num(rx*rx)} + y²/{_fmt_num(ry*ry)} = 1"}
 
 
 class StoryboardError(ValueError):
