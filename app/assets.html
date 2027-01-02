@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的素材 · EduVideo</title><link rel="stylesheet" href="/creator.css"><script defer src="/assets.js"></script>
+<style>
+body{display:block;overflow:auto;height:auto}
+header,main{max-width:1320px;margin:auto;padding:24px 4%;background:none}
+header{border-bottom:1px solid var(--line);padding-block:14px}
+header b{font-size:21px;color:var(--accent);margin-right:auto}
+header a{color:var(--sub)}
+h1{font-size:30px;letter-spacing:0;margin:0 auto 0 0}
+#search{background:var(--panel);padding:14px 20px;font-size:15px;margin-top:23px;border-radius:14px}
+#filters{gap:6px;margin:18px 0 8px}
+#filters button{font-size:15px;color:var(--sub)}
+#filters .chosen{background:var(--tint);color:var(--accent);font-weight:bold}
+#filters select{color:var(--sub);max-width:150px}
+#source{margin-left:auto}
+#upload,select{border:1px solid var(--line);background:var(--panel)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,275px),1fr));gap:21px;padding-bottom:60px}
+article{border:1px solid var(--line);background:var(--panel);border-radius:17px;overflow:hidden;position:relative}
+article:hover{box-shadow:0 6px 18px #434d9512;border-color:#a79cf7}
+article img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+article .preview{padding:0;border-radius:0;display:block;width:100%;position:relative}
+.preview span{position:absolute;bottom:10px;left:12px;color:white;background:#101329bf;padding:2px 9px;font-size:12px;border-radius:6px}
+.star{position:absolute;right:10px;top:10px;font-size:21px;background:#15182cba;color:white;padding:0 9px}
+.star:hover{background:#202748}.star[aria-pressed=true]{color:#ffd458}
+article b,article small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:12px 16px 0;font-size:16px}
+article small{font-size:13px;margin:4px 16px 14px}
+#status{min-height:24px;margin:6px 0 16px;color:var(--sub)}
+#detail{width:min(840px,95vw)}#detail img{width:100%;max-height:55vh;object-fit:contain;border-radius:12px}
+dialog{overflow-wrap:anywhere}dialog .bar{margin-bottom:18px}dialog p{margin:12px 0}
+#examples button{padding:4px 8px;background:var(--tint);color:var(--accent);font-size:12px}
+#message,#detailStatus{color:var(--accent)} #draftImage{width:100%;max-height:45vh;object-fit:contain;border-radius:8px} #deleteAsset{color:#b91c1c} #cloudConsent{width:auto} section[hidden]{display:none!important}
+@media(max-width:740px){header{gap:0}header a{padding:5px;font-size:12px}h1{width:100%;font-size:25px}#source{margin-left:0}#filters button,#filters select{font-size:13px;padding:6px}#filters select{max-width:105px}.row{gap:4px}}
+</style></head>
+<body>
+<header><b>EduVideo</b><a href="/">← 返回创作</a><a href="/studio#library">我的作品</a><a href="/studio#assets">高级设置</a></header>
+<main>
+<div class="row"><h1>我的素材</h1><button id="upload">↑ 上传素材</button><button id="generate" class="primary">✦ 生成素材</button></div>
+<input type="search" id="search" aria-label="搜索素材" placeholder="搜索名称、学科或标签，例如「太阳系」">
+<div id="filters" class="row">
+<button data-tab="all" class="chosen">全部</button><button data-tab="image">图片库</button><button data-tab="video">视频库</button><button data-tab="animation">动画库</button><button data-tab="favorite">☆ 收藏</button>
+<select id="source" aria-label="来源"><option value="">全部来源</option></select>
+<select id="subject" aria-label="学科"><option value="">全部学科</option><option>物理</option><option>数学</option><option>生物</option><option>化学</option><option>地理</option><option>历史</option></select>
+<select id="sort" aria-label="排序"><option value="new">最新入库</option><option value="star">收藏优先</option><option value="old">最早入库</option></select>
+</div>
+<div id="status" role="status">正在加载…</div><div id="grid"></div>
+</main>
+<dialog id="editor"><form id="form">
+<div class="bar"><b id="title">生成素材</b><button type="button" id="cancel" aria-label="关闭">✕</button></div>
+<section id="createFields">
+<select id="kind" aria-label="类型"><option value="image">固定模板 · 教学示意图</option><option value="animation">固定模板 · 教学动画</option><option value="comfy">AI 生图 · 本机 SDXL Turbo</option><option value="bailian">AI 生图 · 阿里云百炼</option></select>
+<label>素材需求<textarea id="prompt" rows="3" maxlength="400" placeholder="例如，生成太阳系八大行星位置图"></textarea></label>
+<div id="examples" class="row"></div><p id="note"></p>
+<section id="localPrompt" hidden><label>英文绘图词（可编辑）<textarea id="visual" rows="3" maxlength="900" placeholder="可转换中文提示词，也可直接填写英文"></textarea></label><div class="row"><button type="button" id="translate">本地转换绘图词</button></div></section>
+<section id="cloudModel" hidden><label>选择模型<select id="model"></select></label><p id="modelCost"></p><label><input type="checkbox" id="cloudConsent">确认发送本次描述至百炼并接受该次生成费用</label></section>
+<section id="draft" hidden><img id="draftImage" alt="待确认的生成预览"><p>预览不入库；保存当前图片不会再次请求模型。</p><div class="row"><button type="button" id="reroll">重新生成</button><button type="button" class="primary" id="saveDraft">确认入库</button></div></section>
+</section>
+<section id="uploadFields" hidden>
+<input type="file" id="file" accept=".jpg,.jpeg,.webp,.png,.mp4" aria-label="文件">
+<label>学科与关键词<input id="tags" maxlength="300" placeholder="例如，物理、重力、自由落体"></label>
+<p>图片限 15 MB，按 16:9 补边。MP4 限 250 MB、20 分钟，自动拆分成最多 12 段空镜。</p>
+</section>
+<div id="message" role="status"></div><button id="submit" class="primary">生成并入库</button>
+</form></dialog>
+<dialog id="detail"><div class="bar"><b id="name"></b><button id="close" aria-label="关闭">✕</button></div>
+<div id="media"></div><p id="info"></p>
+<section id="editFields" hidden><label>素材名称<input id="editName" maxlength="100"></label><label>标签（逗号或顿号分隔）<textarea id="editTags" rows="2" maxlength="1200"></textarea></label><div class="row"><button id="saveEdit">保存修改</button><button id="cancelEdit">取消</button></div></section><p id="detailStatus" role="status"></p>
+<div class="row"><a id="download">下载素材 ↓</a><a class="primary" id="use">用这份素材创作 →</a><button id="editAsset">编辑标签</button><button id="deleteAsset">删除素材</button></div></dialog>
+</body></html>

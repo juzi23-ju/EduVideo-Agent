@@ -273,3 +273,20 @@ action('reloadMetrics','metricsStatus',async()=>{
   await loadTrace();
   byId('metricsStatus').textContent='更新于 '+new Date().toLocaleTimeString();
 });
+
+function openStudioSection(){
+  const section=location.hash.slice(1);
+  const title={assets:"素材空间",stats:"用量与统计",library:"我的作品",edit:"智能剪辑"}[section];
+  document.body.classList.toggle("single",!!title);
+  document.body.classList.toggle("gallery",section==="library");
+  document.querySelector("h1").textContent=title||"教学视频工作台";
+  if(section==="library")document.querySelector("[data-pane=lesson]").click();
+  if(title)requestAnimationFrame(()=>window.scrollTo(0,0));
+  if(['script','assets','edit','stats','create','offline'].includes(section)){
+    const pane=['create','offline'].includes(section)?'lesson':section;
+    document.querySelector('[data-pane="'+pane+'"]').click();
+    (section==='offline'?byId('sample'):byId('modeBar')).scrollIntoView({block:section==='offline'?'center':'start'});
+  }
+}
+window.addEventListener('hashchange',openStudioSection);
+openStudioSection();

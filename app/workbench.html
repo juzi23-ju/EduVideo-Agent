@@ -87,9 +87,25 @@ input[type=checkbox]{width:auto}
 #traceTable{max-height:560px}
 #traceTable td:nth-child(n+7){white-space:normal;min-width:110px;max-width:270px;overflow-wrap:anywhere}
 #statsPanel{min-width:0;overflow-wrap:anywhere}
+
+body.single #modeBar,body.single #tasks,body.single:not(.gallery) #library,body.gallery #create,body.gallery #directorPanel,body.gallery #presetPanel,body.single nav a:not(:first-child){display:none}
+body.single{--paper:#f8f9fc;--ink:#212338;--border:#e7e8f1}
+body.single .logo,body.single button:not(.secondary){background:#6154e8;color:white}
+body.single nav a{color:#6154e8}
+#library .row{gap:6px;margin-bottom:15px}
+#library button{margin:0;padding:7px 13px;font-size:14px;background:#f3f4f9;color:#565973}
+#library button[aria-pressed=true]{background:#eeebff;color:#5544d8}
+#videos h4{grid-column:1/-1;margin:10px 0 0;font-size:16px}
+#videos article{min-width:0;border:1px solid #e4e5ee;border-radius:14px;overflow:hidden}
+#videos video{margin:0;aspect-ratio:16/9;border-radius:0;background:#17182b}
+#videos .caption{display:flex;align-items:center;gap:8px;padding:12px 14px 0;font-size:15px}
+#videos .caption b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#videos button.star{font-size:21px;line-height:1;padding:7px;background:transparent}
+#videos button.star[aria-pressed=true]{color:#ce8200;background:#fff6db}
+#videos small{display:block;padding:2px 14px 14px}
 </style></head><body>
 <header><div class="brand"><span class="logo" aria-hidden="true">▶</span>EduVideo Agent</div>
-<nav><a href="#create">新建视频</a><a href="#tasks">任务记录</a><a href="#library">成片库</a></nav></header>
+<nav><a href="/demo">返回创作</a><a href="#create">新建视频</a><a href="#tasks">任务记录</a><a href="#library">成片库</a></nav></header>
 <div class="toolbar"><h1>教学视频工作台</h1><div id="usage">读取费用账本…</div></div>
 <div role="status" id="connection"></div>
 <div id="modeBar">
@@ -229,7 +245,9 @@ input[type=checkbox]{width:auto}
 <button class="secondary" onclick="document.getElementById('editor').hidden=true">关闭</button>
 <div id="editMsg" role="status"></div></div>
 <div class="card" id="tasks"><h3>任务记录</h3><div id="jobs">加载中…</div></div>
-<div class="card" id="library"><h3>成片库</h3><div id="videos">加载中…</div></div>
+<div class="card" id="library">
+<div class="row"><button id="byDate" aria-pressed="true">按日期</button><button id="byFavorite" aria-pressed="false">按收藏</button></div>
+<small id="libraryStatus" role="status"></small><div id="videos">加载中…</div></div>
 
 <script>
 const byId=id=>document.getElementById(id);
@@ -413,7 +431,74 @@ async function renderEdit(silent,local=false){
   byId('editMsg').textContent=r.ok?'已提交新版本 '+data.id:data.detail;
   refresh();
 }
-let lastJobs='',refreshId=0;
+let lastJobs='',refreshId=0,onlyFavorites=false,lastLibrary='',libraryRows=[];
+const savingFavorites=new Set();
+function showLibrary(only=onlyFavorites){
+  onlyFavorites=only;
+  const signature=JSON.stringify([only,libraryRows]);
+  if(signature===lastLibrary)return;
+  lastLibrary=signature;
+  const videos=byId('videos');
+  byId('byDate').setAttribute('aria-pressed',!only);
+  byId('byFavorite').setAttribute('aria-pressed',only);
+  const count=libraryRows.filter(v=>v.favorite).length;
+  byId('byDate').textContent='按日期 · '+libraryRows.length;
+  byId('byFavorite').textContent='按收藏 · '+count;
+  const rows=libraryRows.filter(v=>!only||v.favorite).sort((a,b)=>
+    Number(b.favorite)-Number(a.favorite)||b.modified-a.modified||a.name.localeCompare(b.name));
+  const existing=new Map([...videos.querySelectorAll('article')].map(el=>[el.dataset.url,el]));
+  videos.querySelectorAll('h4').forEach(el=>el.remove());
+  if(!existing.size)videos.replaceChildren();
+  let group='',order=0;
+  for(const v of rows){
+    const date=new Date(v.modified*1000);
+    const day=date.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'});
+    const key=!only&&v.favorite?'★ 收藏置顶':day;
+    if(group!==key){
+      group=key;
+      const heading=document.createElement('h4');
+      heading.textContent=key;heading.style.order=order++;videos.append(heading);
+    }
+    let el=existing.get(v.url);
+    if(!el){
+      el=document.createElement('article');el.dataset.url=v.url;
+      const player=document.createElement('video');
+      player.controls=true;player.preload=location.hash==='#library'?'metadata':'none';player.src=v.url;player.playsInline=true;
+      const caption=document.createElement('div');caption.className='caption';
+      const star=document.createElement('button');star.className='star';
+      star.onclick=async()=>{
+        const favorite=star.getAttribute('aria-pressed')!=='true';
+        star.disabled=true;savingFavorites.add(v.name);
+        try{
+          await postJSON('/api/videos/favorite',{name:v.name,favorite});
+          ++refreshId;
+          const current=libraryRows.find(row=>row.name===v.name);
+          if(current)current.favorite=favorite;
+          byId('libraryStatus').textContent='';
+          showLibrary();
+        }catch(error){byId('libraryStatus').textContent='收藏更新失败，请重试。'}
+        finally{savingFavorites.delete(v.name);star.disabled=false}
+      };
+      caption.append(document.createElement('b'),star);
+      el.append(player,caption,document.createElement('small'));
+      videos.append(el);
+    }
+    existing.delete(v.url);
+    el.style.order=order++;
+    const title=el.querySelector('b'),star=el.querySelector('button');
+    title.textContent=title.title=v.title;
+    star.textContent=v.favorite?'★':'☆';
+    star.title=v.favorite?'取消收藏':'收藏';
+    star.setAttribute('aria-label',star.title+' '+v.title);
+    star.setAttribute('aria-pressed',v.favorite);
+    star.disabled=savingFavorites.has(v.name);
+    el.querySelector('small').textContent=day+' '+date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+' · '+(v.size/1048576).toFixed(2)+' MB';
+  }
+  for(const el of existing.values()){el.querySelector('video').pause();el.remove()}
+  if(!rows.length)videos.textContent=only?'还没有收藏。点击作品旁的 ☆ 即可收藏。':'暂无成片';
+}
+byId('byDate').onclick=()=>showLibrary(false);
+byId('byFavorite').onclick=()=>showLibrary(true);
 async function refresh(){
   const token=++refreshId;
   try{
@@ -531,6 +616,7 @@ async function refresh(){
         play.textContent='查看成片';
         play.className='secondary';
         play.onclick=()=>{
+          showLibrary(false);
           const video=[...byId('videos').children].find(el=>el.dataset.url==='/videos/'+encodeURIComponent(d.video))?.querySelector('video');
           if(video){video.scrollIntoView({block:'center'});video.play().catch(()=>{});}
           else byId('msg').textContent='成片文件未找到';
@@ -583,24 +669,9 @@ async function refresh(){
   }
   lastJobs=newJobs;
   }
-  const videos=document.getElementById('videos');
-  const existing=new Map([...videos.children].map(el=>[el.dataset.url,el]));
-  if(!vids.length)videos.textContent='暂无成片';
-  else if(!videos.children.length)videos.replaceChildren();
-  for(const v of [...vids].reverse()){
-    if(existing.delete(v.url))continue;
-    const el=document.createElement('div');
-    el.dataset.url=v.url;
-    const owner=jobs.find(j=>j.result?.video===v.name);
-    line(el,(owner?owner.topic+' · '+owner.id:v.name)+' · '+(v.size/1048576).toFixed(2)+' MB');
-    const player=document.createElement('video');
-    player.controls=true;
-    player.preload='none';
-    player.src=v.url;
-    el.append(player);
-    videos.prepend(el);
-  }
-  for(const el of existing.values())el.remove();
+  const titles=new Map(jobs.filter(j=>j.result?.video).map(j=>[j.result.video,j.topic]));
+  libraryRows=vids.map(v=>({...v,title:titles.get(v.name)||v.name}));
+  showLibrary();
   document.getElementById('usage').textContent=
     '累计估算 '+u.total_estimated_cny+' 元 / 上限 '+u.budget_cny+' 元，待核对 '+u.pending_cny+' 元，共 '+u.count+' 条记录';
   }catch(error){

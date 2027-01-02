@@ -33,16 +33,26 @@ def classify(text):
 
 
 def shots(root):
+    from .asset_meta import overrides
+    changes=overrides(root)
+    def visible(item):
+        change=changes.get(item["id"],{})
+        if change.get("deleted"):
+            return None
+        return {**item,**change}
     manifest = root / "active-images.json"
     active = json.loads(manifest.read_text(encoding="utf8")) if manifest.is_file() else None
     if active is not None:
-        yield from active.values()
+        for item in active.values():
+            if (row:=visible(item)) is not None:
+                yield row
     for path in sorted(root.glob("*/meta.json")):
         data=json.loads(path.read_text(encoding="utf8"))
         if data["kind"]=="asset":
             for item in data["shots"]:
-                if active is None or item.get("kind") != "image":
-                    yield item
+                if active is None or item.get("kind") != "image" or item.get("source"):
+                    if (row:=visible(item)) is not None:
+                        yield row
 
 
 def rank(text, items):
@@ -152,6 +162,8 @@ def attach(app, output, ledger_path):
     root=output/"studio"
     root.mkdir(exist_ok=True)
     slot=threading.BoundedSemaphore(1)
+    from . import asset_library
+    asset_library.attach(app, root, slot, ledger_path)
 
     def directory(key):
         if not re.fullmatch("[0-9a-f]{32}",key) or not (root/key/"meta.json").is_file():
@@ -208,7 +220,7 @@ def attach(app, output, ledger_path):
     @app.get("/api/studio/shots")
     def catalog(q:str=""):
         items=list(shots(root))
-        return rank(q,items) if q.strip() else items[-60:]
+        return rank(q,items) if q.strip() else items
 
     @app.get("/api/studio/thumb/{key}")
     def thumb(key:str):

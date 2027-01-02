@@ -197,6 +197,22 @@ class ComfyClient:
             f"ComfyUI did not come up within {wait_seconds:.0f}s; "
             "check its console/log manually.")
 
+    def prepare_web_generation(self) -> None:
+        local = self.base_url in ("http://127.0.0.1:8188", "http://localhost:8188")
+        try:
+            self.ensure_running(start=local, wait_seconds=120)
+        except (ComfyError, OSError) as exc:
+            reason = ("ComfyUI 未能启动，请检查便携版安装目录和 8188 端口" if local else
+                      "无法连接已配置的 ComfyUI 服务，请先手动启动该服务")
+            raise ComfyError(reason) from exc
+        try:
+            info = self._json("GET", "/object_info/CheckpointLoaderSimple")
+            models = info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
+        except (ComfyError, KeyError, IndexError, TypeError) as exc:
+            raise ComfyError("ComfyUI 已连接，但无法读取模型列表，请检查服务版本") from exc
+        if self.checkpoint not in models:
+            raise ComfyError(f"ComfyUI 缺少模型 {self.checkpoint}，请检查 models/checkpoints 目录")
+
     def _launch(self) -> None:
         """Explicit-start only: hidden window, loopback listen."""
         python = COMFYUI_ROOT / "python_embeded" / "python.exe"

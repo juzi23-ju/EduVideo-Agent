@@ -75,7 +75,7 @@ class LocalGuard:
                 if ((origin and origin.lower()!=scope["scheme"]+"://"+host)
                         or headers.get("sec-fetch-site")=="cross-site"):
                     return await reject(403,"拒绝跨站请求")
-                upload = scope["path"]=="/api/studio/upload"
+                upload = scope["path"] in ("/api/studio/upload","/api/assets/image")
                 limit = 250*1024**2 if upload else 2*1024**2
                 size = headers.get("content-length","0")
                 if not size.isascii() or not size.isdigit() or len(size)>12 or int(size)>limit:

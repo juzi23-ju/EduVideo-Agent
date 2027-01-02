@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduVideo · AI 视频导演</title>
+<link rel="stylesheet" href="/creator.css"><script defer src="/creator.js"></script>
+</head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="blue" x2=".85" y2="1"><stop stop-color="#a9a4ff"/><stop offset=".48" stop-color="#7461ff"/><stop offset="1" stop-color="#4135d0"/></linearGradient>
+<linearGradient id="ice" x2="1" y2=".4"><stop stop-color="#89e4ff"/><stop offset="1" stop-color="#6953ed"/></linearGradient>
+<symbol id="logo" viewBox="0 0 80 80">
+<path fill="url(#blue)" d="M12 19Q12 3 27 10L66 31Q80 39 66 49L27 71Q12 78 12 61V49L31 39V51L51 40L12 19Z"/>
+<path fill="url(#ice)" d="M12 19Q12 7 24 9L50 23L12 45Z"/>
+<path fill="#d8ddff" opacity=".56" d="M12 19L50 23L31 34Z"/>
+</symbol></defs></svg>
+<aside id="rail">
+<div class="brand"><svg><use href="#logo"/></svg>EduVideo<button data-icon="panel" id="collapse" aria-label="收起导航"></button></div>
+<button class="new" data-icon="plus" id="create">新建创作</button>
+<a data-icon="film" href="/studio#library">我的作品</a>
+<a data-icon="folder" href="/assets">我的素材</a>
+<div class="recent">最近创作<button data-icon="search" aria-label="搜索历史" id="find"></button></div>
+<input id="filter" placeholder="搜索创作" hidden>
+<div id="history"></div>
+<div class="foot"><a data-icon="chart" href="/studio#stats">用量与统计</a><button data-icon="settings" id="settings">创作设置</button></div>
+</aside>
+<main>
+<header><button id="expand" data-icon="panel" aria-label="展开导航"></button><span id="current"></span>
+<button id="trace" data-icon="flow" aria-expanded="false">完整链路</button></header>
+<div id="stage">
+<div id="intro"><svg class="mark"><use href="#logo"/></svg>
+<h1>今天，想讲清楚什么？</h1>
+<p>从一个知识点、一份讲稿或一段视频开始</p></div>
+<div id="thread" aria-live="polite"></div>
+<div id="entry">
+<form id="composer">
+<div id="attachment" hidden></div>
+<textarea id="prompt" aria-label="创作需求" rows="3" placeholder="描述你的创作想法，例如「用两分钟讲清楚自由落体」"></textarea>
+<div class="tools">
+<button type="button" id="attach" data-icon="plus" aria-label="添加讲稿或视频" title="上传 TXT、Markdown 或 MP4"></button>
+<input hidden type="file" id="file" accept=".txt,.md,.mp4">
+<div class="switch"><button type="button" id="auto" data-icon="magic" aria-pressed="true">全自动</button><button type="button" id="semi" data-icon="sliders" aria-pressed="false">半自动</button></div>
+<select id="aspect" aria-label="画幅"><option>16:9</option><option>9:16</option></select>
+<button id="send" data-icon="arrow" aria-label="发送"></button></div>
+</form>
+<div id="hint"></div>
+<div id="suggest"><button data-icon="play" id="sample">离线演示</button><button data-icon="curve" id="math">数学动画</button><button data-icon="doc" id="script">讲稿成片</button><button data-icon="cut" id="cut">智能剪辑</button></div>
+</div></div>
+</main>
+<aside id="drawer" hidden>
+<div class="bar"><b>完整链路</b><button id="wide" data-icon="wide" aria-label="切换宽屏"></button><button id="close" data-icon="x" aria-label="关闭链路"></button></div>
+<div class="tabs"><button data-view="flow">执行流程</button><button data-view="calls">模型调用</button><button data-view="details">任务详情</button></div>
+<div id="controls"><button id="out" aria-label="缩小">−</button><button id="scale">100%</button><button id="in" aria-label="放大">＋</button><button id="playback">回放</button></div>
+<div id="graph"><div id="nodes"></div></div>
+</aside>
+<dialog id="options"><form method="dialog"><div class="bar"><b>创作设置</b><button data-icon="x" aria-label="关闭"></button></div>
+<label>目标时长（秒）<input type="number" min="30" max="300" value="80" id="duration" required></label>
+<label>受众与教学偏好<input id="audience" maxlength="80" placeholder="例如初二学生，注重直观演示"></label>
+<label>外观<select id="theme"><option value="light">浅色</option><option value="dark">深色</option></select></label>
+<p>在线创作可能产生模型和配音费用。离线示例使用本地分镜，缺少缓存配音时输出静音版。</p>
+<a href="/studio">高级工作台 ↗</a> <button class="primary" value="save">保存设置</button></form></dialog>
+<dialog id="samples"><div class="bar"><b>选择离线示例</b><button data-icon="x" id="dismiss" aria-label="关闭"></button></div><p>使用已有分镜，可体验自动出片或逐步审批。</p><div id="choices"></div></dialog>
+</body></html>

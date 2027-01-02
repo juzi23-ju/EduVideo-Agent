@@ -276,6 +276,10 @@ def _run(argv, job_id, run_id):
             (sb_dir / "rejected.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
             print("数学审核未通过，已停止生成", file=sys.stderr)
             return 2
+        if args.job_dir and os.getenv("EDU_JOB_ID"):
+            from .asset_library import supplement
+            progress("检索可复用教学素材")
+            supplement(args.job_dir.parent.parent/"studio", raw, args.topic, progress)
         sb_path = sb_dir / "storyboard.json"
         sb_path.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
                            encoding="utf-8")
@@ -450,6 +454,17 @@ def _run(argv, job_id, run_id):
             print(f"scene {scene.scene_id} ({scene.route}/{scene.template}) "
                   f"{scene_duration:.1f}s rendered")
 
+    if args.job_dir and os.getenv("EDU_JOB_ID"):
+        from .asset_library import archive_animation
+        for scene in board.scenes:
+            if scene.route == "manim":
+                try:
+                    item, hit = archive_animation(args.job_dir.parent.parent/"studio", scene,
+                                                  segments[groups[scene.scene_id][0]])
+                    progress(("复用动画 · " if hit else "动画入库 · ") + item["title"])
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    progress("动画入库失败 · " + scene.title)
+                    print("animation archive failed", exc)
     srt = work / "subtitles.srt"
     from .subtitles import split_captions
     captions = split_captions(subtitle_entries, 18 if board.width < board.height else 32)

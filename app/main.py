@@ -12,6 +12,7 @@ by the test suite.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -50,7 +51,7 @@ def _default_runner(job: dict, output_dir: Path, ledger_path=None, stop=None) ->
            "--duration", str(job["duration"]), "--aspect", job["aspect"],
            "--job-dir", str(folder), "--work", str(folder / "work"),
            "--out", str(folder / video)]
-    if job.get("parent") or job.get("demo"):
+    if job.get("parent") or job.get("demo") or job.get("imported"):
         cmd[cmd.index("--topic=" + job["topic"])] = str(folder / "storyboard.json")
         cmd.extend(["--tts", "local" if job.get("demo") or job.get("local") else ("fake" if job["silent"] else "bailian")])
     elif job.get("draft"):
@@ -212,9 +213,22 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
     def health() -> dict:
         return {"status": "ok", "service": "eduvideo-agent"}
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.get("/studio", response_class=HTMLResponse)
     def index() -> str:
         return PAGE
+
+    @app.get("/", response_class=HTMLResponse)
+    @app.get("/demo", response_class=HTMLResponse)
+    def demo_home() -> str:
+        return Path(__file__).with_name("demo.html").read_text(encoding="utf-8")
+
+    @app.get("/creator.js")
+    def creator_script():
+        return FileResponse(Path(__file__).with_name("creator.js"), media_type="text/javascript")
+
+    @app.get("/creator.css")
+    def creator_styles():
+        return FileResponse(Path(__file__).with_name("creator.css"), media_type="text/css")
 
     def storyboard(job_id):
         with lock:
@@ -228,6 +242,33 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
     @app.get("/api/jobs/{job_id}/storyboard")
     def get_storyboard(job_id: str):
         return storyboard(job_id)
+
+    @app.get("/api/jobs/{job_id}/approval")
+    def load_approval(job_id: str):
+        storyboard(job_id)
+        path = root / job_id / "approval.json"
+        return json.loads(path.read_text(encoding="utf8")) if path.exists() else None
+
+    @app.post("/api/jobs/{job_id}/approval")
+    def save_approval(job_id: str, body: dict):
+        board = storyboard(job_id)
+        scenes = body.get("scenes")
+        log = body.get("log", [])
+        if (body.get("step") not in (0, 1, 2, 3) or not isinstance(scenes, list)
+                or len(scenes) != len(board["scenes"])
+                or not isinstance(log, list)
+                or any(not isinstance(e, dict) or not isinstance(e.get("name"), str)
+                       or not isinstance(e.get("at"), (int, float)) for e in log)
+                or any(not isinstance(s, dict) or not isinstance(s.get("steps"), list)
+                       or not isinstance(s.get("title"), str) for s in scenes)
+                or len(json.dumps(body)) > 500000):
+            raise HTTPException(422, "审批内容无效或过长")
+        with lock:
+            path = root / job_id / "approval.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf8")
+            tmp.replace(path)
+        return {"saved": True}
 
     @app.post("/api/knowledge")
     def lookup(body:dict):
@@ -275,17 +316,31 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             if not isinstance(title,str) or not 1<=len(title.strip())<=36 or aspect not in ("16:9","9:16"):
                 raise HTTPException(422,"请填写不超过 36 字的标题并选择画幅")
             try:
-                items=list(studio.shots(output_dir/"studio")) if body.get("match") is True else []
-                raw=studio.manuscript(body["manuscript"],title.strip(),items)
+                raw=studio.manuscript(body["manuscript"],title.strip())
+                preparation=[]
+                if body.get("asset_id") is not None:
+                    studio.shot_path(output_dir/"studio",body["asset_id"])
+                    for scene in raw["scenes"]:
+                        if scene["template"] == "narrative":
+                            scene["shot"] = body["asset_id"]
+                            break
+                    else:
+                        raise ValueError("使用素材需要至少一句普通旁白")
+                if body.get("match") is True:
+                    from .asset_library import supplement
+                    await asyncio.to_thread(supplement,output_dir/"studio",raw,"",
+                        lambda name: preparation.append(dict(name=name,at=time.time())))
                 if body.get("multimodal") is True:
                     if body.get("confirm") is not True:
                         raise HTTPException(422,"请确认发送至百炼")
             except ValueError as exc:
                 raise HTTPException(422,str(exc)) from exc
-            job=dict(id=uuid.uuid4().hex[:12], imported=True,no_target=True,topic=title.strip(),aspect=aspect,
+            job=dict(id=uuid.uuid4().hex[:12], imported=True,no_target=True,topic=title.strip(),aspect=aspect,preparation=preparation,
                      subject=None,preset=preset,status="queued",error=None,draft=True,
                      parent=None,images=False,silent=True,duration=80,multimodal=body.get("multimodal") is True,
                      created_at=time.strftime("%Y-%m-%d %H:%M:%S"))
+            if body.get("render") is True and body.get("confirmed") is True:
+                job.update(draft=False, silent=body.get("silent") is not False)
             return enqueue(job,raw)
         if "retry" in body:
             key = body["retry"]
@@ -306,6 +361,9 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             job.update(id=uuid.uuid4().hex[:12], retry_of=key, status="queued", error=None,
                        created_at=time.strftime("%Y-%m-%d %H:%M:%S"))
             refs=None
+            if old.get("revision"):
+                refs=json.loads((root/key/"references.json").read_text(encoding="utf8"))
+                job["revision"]=old["revision"]
             if old.get("source"):
                 refs=json.loads((root/key/"references.json").read_text(encoding="utf8"))
                 job.update(source=old["source"],lines=old["lines"])
@@ -318,11 +376,17 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             if not isinstance(name, str) or name not in demos:
                 raise HTTPException(422, "未知演示样例")
             slug, title = demos[name]
+            aspect = body.get("aspect", "16:9")
+            if aspect not in ("16:9", "9:16"):
+                raise HTTPException(422, "无效的画幅")
             raw = json.loads((ROOT / "examples" / slug / "storyboard.json").read_text(encoding="utf-8"))
             job = dict(id=uuid.uuid4().hex[:12], demo=name, preferred_preset=preferred, skill_modes=modes, director=director, audience=audience, preset=preset, topic=title, duration=80,
-                       subject=None, aspect="16:9", status="queued", error=None, parent=None,
+                       subject=None, aspect=aspect, status="queued", error=None, parent=None,
                        draft=False, silent=False, semantic=False, vision=False, images=False,
                        created_at=time.strftime("%Y-%m-%d %H:%M:%S"))
+            if body.get("draft") is True:
+                job.update(draft=True, director=False, preset=preferred or (
+                    "focus" if aspect == "9:16" else "classic" if name == "physics" else "chalk"))
             return enqueue(job, raw)
         parent = body.get("parent")
         edited = None
@@ -333,6 +397,11 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             fields = body.get("fields")
             if not isinstance(fields, list) or len(fields) != len(edited["scenes"]):
                 raise HTTPException(422, "分镜数量不一致")
+            order = body.get("order", list(range(len(fields))))
+            if (not isinstance(order, list) or any(type(i) is not int for i in order)
+                    or sorted(order) != list(range(len(fields)))):
+                raise HTTPException(422, "分镜顺序无效")
+            edited["scenes"] = [edited["scenes"][i] for i in order]
             for scene, changes in zip(edited["scenes"], fields):
                 if not isinstance(changes, dict) or not isinstance(changes.get("steps"), list):
                     raise HTTPException(422, "分镜结构错误")
@@ -372,7 +441,8 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             original = jobs[parent]
             if "preset" not in body:
                 preset = original.get("preset", "classic")
-            body.update({k: original[k] for k in ("topic", "subject", "duration", "aspect", "images")})
+            body.setdefault("aspect", original["aspect"])
+            body.update({k: original[k] for k in ("topic", "subject", "duration", "images")})
         topic, subject = body.get("topic"), body.get("subject")
         if not isinstance(topic, str) or not 1 <= len(topic.strip()) <= 200:
             raise HTTPException(422, "知识点须为 1 至 200 字")
@@ -401,6 +471,26 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
                "aspect": aspect, "status": "queued", "error": None,
                "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}
         refs=None
+        if parent:
+            approval = load_approval(parent)
+            if approval:
+                job["approvals"] = approval.get("log", [])[-50:]
+        if body.get("revision") and not parent:
+            source_id = body["revision"]
+            if not isinstance(source_id, str):
+                raise HTTPException(422, "无效的版本")
+            source_board = storyboard(source_id)
+            saved = load_approval(source_id)
+            if saved and body.get("use_approval") is True:
+                source_board = saved
+            job["revision"] = source_id
+            try:
+                refs = [{"title": s["title"], "script": [p["say"] for p in s["steps"]]}
+                        for s in source_board["scenes"]]
+            except (KeyError, TypeError):
+                raise HTTPException(422, "请检查原稿的分镜与旁白")
+            if len(json.dumps(refs, ensure_ascii=False)) > 12000:
+                raise HTTPException(422, "原稿过长，请在分镜中直接编辑")
         if body.get("use_notes") is True and not parent:
             from .knowledge import retrieve
             try:
@@ -465,7 +555,7 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
                         tmp.write_text(json.dumps(board, ensure_ascii=False, indent=2), encoding="utf8")
                         tmp.replace(path)
                     checkpoint(stop)
-                    if job.get("imported"):
+                    if job.get("draft") and (job.get("imported") or job.get("demo")):
                         result = {"draft":True}
                     elif pipeline_runner:
                         result = pipeline_runner(dict(job),output_dir)
@@ -553,14 +643,51 @@ def create_app(output_dir: str | Path = DEFAULT_OUTPUT_DIR,
             if job_id not in jobs:
                 raise HTTPException(404, "任务不存在")
             job = dict(jobs[job_id])
-        return observability.trace(root/job_id, job, ledger.snapshot())
+        charges = ledger.snapshot()
+        result = observability.trace(root/job_id, job, charges)
+        previous = []
+        seen = {job_id}
+        while len(seen) < 30:
+            key = job.get("parent") or job.get("revision") or job.get("retry_of")
+            if not key or key in seen:
+                break
+            seen.add(key)
+            approvals = job.get("approvals", [])
+            with lock:
+                if key not in jobs:
+                    break
+                job = dict(jobs[key])
+            prior = observability.trace(root/key, job, charges)
+            previous.append(dict(id=key, topic=job["topic"], events=prior["events"] + approvals))
+        result["previous"] = previous[::-1]
+        return result
+
+    @app.post("/api/videos/favorite")
+    def favorite_video(body: dict):
+        name, favorite = body.get("name"), body.get("favorite")
+        if (not isinstance(name, str) or type(favorite) is not bool
+                or Path(name).name != name or not name.endswith(".mp4")
+                or not (output_dir / name).is_file()):
+            raise HTTPException(422, "请选择有效的本地视频")
+        with closing(sqlite3.connect(output_dir / "favorites.sqlite3")) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS favorites (name TEXT PRIMARY KEY)")
+            db.execute("INSERT OR IGNORE INTO favorites VALUES (?)" if favorite else
+                       "DELETE FROM favorites WHERE name = ?", (name,))
+        return {"favorite": favorite}
 
     @app.get("/api/videos")
     def list_videos() -> list[dict]:
+        favorites = set()
+        if (output_dir / "favorites.sqlite3").exists():
+            with closing(sqlite3.connect(output_dir / "favorites.sqlite3")) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS favorites (name TEXT PRIMARY KEY)")
+                favorites = {row[0] for row in db.execute("SELECT name FROM favorites")}
         videos = []
         for path in sorted(output_dir.glob("*.mp4"),
                            key=lambda p: p.stat().st_mtime, reverse=True):
-            videos.append({"name": path.name, "size": path.stat().st_size,
+            stat = path.stat()
+            videos.append({"name": path.name, "size": stat.st_size,
+                           "modified": stat.st_mtime, "favorite": path.name in favorites,
                            "url": f"/videos/{quote(path.name)}"})
         return videos
 

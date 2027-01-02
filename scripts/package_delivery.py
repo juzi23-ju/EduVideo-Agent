@@ -9,8 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TITLES = dict(voice="圆的方程", physics="自由落体的位移", geometry="勾股定理",
               algebra="二次函数", biology="光合作用", history="工业革命")
 PATTERNS = [
-    "app/*.py", "app/workbench.html", "app/studio.js", "tests/test_*.py", "tests/conftest.py",
-    "scripts/*.py", "scripts/env.ps1", "skills/*/SKILL.md", "skills/catalog.json",
+    "app/assets.html", "app/assets.js",
+    "app/*.py", "app/workbench.html", "app/studio.js", "app/demo.html", "app/creator.css", "app/creator.js", "启动演示.cmd", "tests/test_*.py", "tests/conftest.py",
+    "scripts/*.py", "scripts/env.ps1", "scripts/start-creator.ps1", "skills/*/SKILL.md", "skills/catalog.json",
     "assets/katex/*.js", "assets/katex/*.css", "assets/katex/LICENSE",
     "assets/katex/VERSION.txt", "assets/katex/fonts/*.woff2",
     "eval/topics.json", "eval/retrieval.json", "examples/*/storyboard.json",
